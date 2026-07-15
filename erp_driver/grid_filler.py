@@ -15,27 +15,16 @@ class GridFillError(Exception):
     pass
 
 
-def _to_window_relative(win, abs_x, abs_y):
-    """
-    Converts an absolute screen coordinate (what measure_mouse.py reports)
-    into a coordinate relative to the window's own top-left corner (what
-    pywinauto's click_input(coords=...) actually expects).
-
-    This is necessary regardless of enforce_known_window_state() -- window
-    decorations (title bar, borders) mean the window's rect top-left is
-    never exactly the same as its client area origin, and we shouldn't
-    assume the window sits at screen (0,0) even when "maximized."
-    """
-    rect = win.rectangle()
-    return abs_x - rect.left, abs_y - rect.top
+from pywinauto import mouse
 
 
-def _cell_position(win, grid_layout, column_name, row_number):
+def _cell_position(grid_layout, column_name, row_number):
     """
-    Calculates the window-relative coordinate for a given column/row in the
+    Calculates the ABSOLUTE screen coordinate for a given column/row in the
     Item Information grid, based on the measured reference point + offsets.
-    The reference point in grid_layout.json is stored as an ABSOLUTE screen
-    coordinate (as measured by measure_mouse.py) and converted here.
+    No window-relative conversion -- pywinauto.mouse functions take absolute
+    screen coordinates directly, which matches exactly what measure_mouse.py
+    reports, avoiding any ambiguity from invisible window borders/decorations.
     """
     grid = grid_layout["item_information_grid"]
     ref = grid["row1_reference_point"]
@@ -47,15 +36,17 @@ def _cell_position(win, grid_layout, column_name, row_number):
     col_offset = grid["columns_offset_from_code"][column_name]
     row_offset = (row_number - 1) * row_height
 
-    abs_x = ref["x"] + col_offset
-    abs_y = ref["y"] + row_offset
-    return _to_window_relative(win, abs_x, abs_y)
+    x = ref["x"] + col_offset
+    y = ref["y"] + row_offset
+    return x, y
 
 
 def click_cell(win, grid_layout, column_name, row_number):
-    x, y = _cell_position(win, grid_layout, column_name, row_number)
+    x, y = _cell_position(grid_layout, column_name, row_number)
     try:
-        win.click_input(coords=(x, y))
+        win.set_focus()  # bring the window forward first so the click lands on it
+        time.sleep(0.1)
+        mouse.click(button="left", coords=(x, y))
         time.sleep(0.2)
     except Exception as e:
         raise GridFillError(f"Could not click {column_name} row {row_number} at ({x},{y}): {e}")

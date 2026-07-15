@@ -74,15 +74,18 @@ def search_by_client_code(popup, grid_layout, client_code):
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
 
+from pywinauto import mouse
+
+
 def select_first_result(popup, grid_layout):
     """
     Double-clicks the first result row. Confirmed: Enter does NOT work here,
     only double-click. Position is fixed since Find always narrows to one
     row, landing in the same spot every time.
 
-    first_result_row_offset in grid_layout.json is stored as an ABSOLUTE
-    screen coordinate (as measured by measure_mouse.py) -- converted here
-    to popup-relative, same reasoning as grid_filler.py's _to_window_relative.
+    Uses absolute screen coordinates directly via pywinauto.mouse, matching
+    exactly what measure_mouse.py reports -- avoids the invisible window
+    border/decoration offset issue we hit with window-relative conversion.
     """
     offset = grid_layout["item_picker_popup"]["first_result_row_offset"]
     if offset["x"] is None or offset["y"] is None:
@@ -91,10 +94,9 @@ def select_first_result(popup, grid_layout):
         )
 
     try:
-        popup_rect = popup.rectangle()
-        rel_x = offset["x"] - popup_rect.left
-        rel_y = offset["y"] - popup_rect.top
-        popup.double_click_input(coords=(rel_x, rel_y))
+        popup.set_focus()
+        time.sleep(0.1)
+        mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
         time.sleep(0.3)
     except Exception as e:
         raise ItemPickerError(f"Could not double-click first result row: {e}")
