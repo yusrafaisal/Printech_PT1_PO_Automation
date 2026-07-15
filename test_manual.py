@@ -19,6 +19,12 @@ report that back so we can fix the specific piece, not the whole thing.
 
 import json
 import sys
+import os
+
+# Portable/embeddable Python doesn't always auto-add the running script's
+# own folder to the import path the way a normal install does -- make it
+# explicit so `from erp_driver import ...` below can find it regardless.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from erp_driver import window_control, field_filler, item_picker
 
