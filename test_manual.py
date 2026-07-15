@@ -81,10 +81,46 @@ except field_filler.FieldFillError as e:
 pause("Check: Station Code=11, Customer Code=010200030047, Customer P.O.#=TEST4500813090 -- all correct on screen?")
 
 print("\n=== STEP 5: Pick an item (row 1, using a known Client_Code from your export) ===")
+
+from erp_driver import grid_filler  # noqa: E402
+
+print(f"Current window rectangle: {win.rectangle()}")
+print("(Compare this to what you'd expect if the window is genuinely maximized -- "
+      "if this looks unusual, the measured grid coordinates may not line up this session.)")
+
+print("\nStep 5a: Clicking the Code cell for row 1...")
+try:
+    grid_filler.click_cell(win, grid_layout, "Code", row_number=1)
+    print("Click sent.")
+except Exception as e:
+    print(f"FAILED to click Code cell: {e}")
+    sys.exit(1)
+
+pause("Check the RDP screen NOW -- did the 'Quick Searching Window' popup actually open? "
+      "If NOT, the click landed in the wrong place -- tell me what it clicked instead (if anything).")
+
+print("\nStep 5b: Trying to locate the popup window...")
+try:
+    popup = item_picker._get_popup(win)
+    print("Popup found by pywinauto.")
+except item_picker.ItemPickerError as e:
+    print(f"FAILED: {e}")
+    print("If the popup WAS visibly open in 5a but this still fails, it's a title-matching "
+          "issue, not a coordinate issue -- different problem, tell me and we'll dig into that.")
+    sys.exit(1)
+
 test_client_code = input("Enter a Client_Code from your item master to test with (e.g. 410-003-490): ").strip()
 try:
-    item_picker.pick_item(win, grid_layout, row_number=1, client_code=test_client_code)
-    print("Item picker sequence completed.")
+    item_picker.search_by_client_code(popup, grid_layout, test_client_code)
+    print("Search + Find completed.")
+except item_picker.ItemPickerError as e:
+    print(f"FAILED: {e}")
+    sys.exit(1)
+pause("Check: did the popup filter down to the matching item?")
+
+try:
+    item_picker.select_first_result(popup, grid_layout)
+    print("Double-click on result row sent.")
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}")
     sys.exit(1)
