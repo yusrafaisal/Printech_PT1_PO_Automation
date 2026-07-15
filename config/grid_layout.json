@@ -1,0 +1,35 @@
+{
+  "_comment": "Measured on TEST SERVER (PTP-ERP-DBX-Test) on 2026-07-14 via measure_mouse.py, window MAXIMIZED. All coordinates are ABSOLUTE SCREEN positions -- converted to window/popup-relative at runtime by grid_filler.py and item_picker.py. RE-MEASURE on production ERP server before going live -- resolution/DPI differences will shift these pixel values.",
+  "item_information_grid": {
+    "row1_reference_point": {"x": 49, "y": 357},
+    "row_height_px": 13,
+    "columns_offset_from_code": {
+      "Code": 0,
+      "Name": 120,
+      "Rate Applied": 353,
+      "Quantity Kgs": 484,
+      "Meters": 584,
+      "Quantity (Pcs)": 684,
+      "Rate": 785
+    }
+  },
+  "rate_applied_dropdown": {
+    "_comment": "Click opens dropdown; typing first letter + Enter selects option (confirmed working, no mouse-list-click needed).",
+    "options": {
+      "Pcs": "P",
+      "Kgs": "K",
+      "Meters": "M"
+    }
+  },
+  "item_picker_popup": {
+    "_comment": "Nested inside main PT-1_Sales window, not a separate top-level window. auto_ids confirmed via popup_dump.txt.",
+    "filter_dropdown_auto_id": "5",
+    "search_box_auto_id": "7",
+    "find_button_title": "Find",
+    "first_result_row_offset": {
+      "_comment": "Measured 2026-07-14, window maximized. Stored as ABSOLUTE screen coords, converted to popup-relative at runtime in item_picker.py.",
+      "x": 300,
+      "y": 203
+    }
+  }
+}

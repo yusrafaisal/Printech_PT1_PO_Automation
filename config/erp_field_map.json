@@ -1,0 +1,30 @@
+{
+  "_comment": "auto_id values confirmed via map_fields.py test on 2026-07-14. Re-verify if PT-1_Sales is ever updated.",
+  "editable_fields": {
+    "station_code": "35",
+    "customer_code": "33",
+    "client_code": "30",
+    "customer_po_number": "23",
+    "remarks": "36",
+    "pvt_so_number": "22"
+  },
+  "readonly_display_fields": {
+    "_comment": "These auto-fill themselves once the corresponding editable field is set. Never write to these directly.",
+    "client_code_name_display": "31",
+    "customer_code_name_display": "32",
+    "station_code_name_display": "34"
+  },
+  "date_fields": {
+    "_comment": "These are Pane controls, not Edit boxes. Click + type directly (confirmed working), not standard set_edit_text.",
+    "delivery_date": "date_picker_1",
+    "customer_po_date": "date_picker_2"
+  },
+  "buttons": {
+    "_comment": "Side panel action buttons, found as Pane controls with matching titles.",
+    "clear": "Clear",
+    "new": "New",
+    "save": "Save",
+    "edit": "Edit",
+    "trash": "Trash"
+  }
+}
