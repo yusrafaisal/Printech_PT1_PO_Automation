@@ -45,9 +45,9 @@ def click_cell(win, grid_layout, column_name, row_number):
     x, y = _cell_position(grid_layout, column_name, row_number)
     try:
         win.set_focus()  # bring the window forward first so the click lands on it
-        time.sleep(0.1)
+        time.sleep(0.5)
         mouse.click(button="left", coords=(x, y))
-        time.sleep(0.2)
+        time.sleep(0.5)
     except Exception as e:
         raise GridFillError(f"Could not click {column_name} row {row_number} at ({x},{y}): {e}")
 
