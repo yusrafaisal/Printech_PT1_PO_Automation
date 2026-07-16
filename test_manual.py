@@ -99,9 +99,7 @@ except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}")
     print("If popup was visually open but this failed -> title mismatch, different problem.")
     sys.exit(1)
-pause("Check: did the Quick Searching Window popup open on screen?")
-
-test_client_code = input("Enter a Client_Code to test with (e.g. 410-005-755): ").strip()
+test_client_code = input("\nEnter a Client_Code to test with (e.g. 410-005-755): ").strip()
 try:
     item_picker.search_by_client_code(win, grid_layout, test_client_code)
     print("Search + Find completed.")
