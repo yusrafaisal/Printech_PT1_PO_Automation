@@ -17,6 +17,7 @@ Confirmed behavior:
     and report success when nothing is actually on screen.
 """
 
+from erp_driver.grid_filler import SCALE
 import time
 from pywinauto import mouse
 
@@ -102,13 +103,16 @@ def select_first_result(popup, grid_layout):
             "result row with measure_mouse.py after a Find, update grid_layout.json"
         )
 
+    x = int(offset["x"] * SCALE)
+    y = int(offset["y"] * SCALE)
+
     try:
         popup.set_focus()
         time.sleep(0.2)
-        mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
+        mouse.double_click(button="left", coords=(x, y))
         time.sleep(0.5)
     except Exception as e:
-        raise ItemPickerError(f"Could not double-click first result row: {e}")
+        raise ItemPickerError(f"Could not double-click first result row at ({x},{y}): {e}")
 
 
 def pick_item(win, grid_layout, row_number, client_code):

@@ -19,12 +19,28 @@ After Rate in row N, Tab automatically moves to Code of row N+1 -- so
 rows 2, 3, ... need zero clicks, just item_picker + fill_item_row again.
 """
 
+import ctypes
 import time
 from pywinauto import mouse
 
 
 class GridFillError(Exception):
     pass
+
+
+def _get_rdp_scale_factor():
+    """
+    Scale measured screen coordinates up when the local RDP client is
+    smaller than the server's logical desktop width.
+    """
+    screen_w = ctypes.windll.user32.GetSystemMetrics(0)
+    server_logical_width = 1920
+    if screen_w < server_logical_width:
+        return server_logical_width / screen_w
+    return 1.0
+
+
+SCALE = _get_rdp_scale_factor()
 
 
 def _focus_code_row1(win, grid_layout):
@@ -35,7 +51,8 @@ def _focus_code_row1(win, grid_layout):
     Only ever called once per order (for row 1). Rows 2+ are reached via Tab.
     """
     ref = grid_layout["item_information_grid"]["row1_reference_point"]
-    x, y = ref["x"], ref["y"]
+    x = int(ref["x"] * SCALE)
+    y = int(ref["y"] * SCALE)
     try:
         win.set_focus()
         time.sleep(0.5)
