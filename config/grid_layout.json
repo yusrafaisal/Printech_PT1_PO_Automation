@@ -1,7 +1,7 @@
 {
   "_comment": "Measured on TEST SERVER (PTP-ERP-DBX-Test) on 2026-07-14 via measure_mouse.py, window MAXIMIZED. All coordinates are ABSOLUTE SCREEN positions -- converted to window/popup-relative at runtime by grid_filler.py and item_picker.py. RE-MEASURE on production ERP server before going live -- resolution/DPI differences will shift these pixel values.",
   "item_information_grid": {
-    "row1_reference_point": {"x": 49, "y": 357},
+    "row1_reference_point": {"x": 105, "y": 360},
     "row_height_px": 15,
     "columns_offset_from_code": {
       "Code": 0,
