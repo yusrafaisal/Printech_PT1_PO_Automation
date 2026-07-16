@@ -47,12 +47,13 @@ def open_item_picker(win, grid_layout, row_number):
     return _get_popup(win)
 
 
-def search_by_client_code(popup, grid_layout, client_code):
+def search_by_client_code(win, grid_layout, client_code):
     """
     Sets the filter dropdown to "Client_Code" and types the search value,
     then clicks Find. Confirmed: Find narrows to exactly one matching row
     when the client_code is unique (expected case).
     """
+    popup = _get_popup(win)
     popup_config = grid_layout["item_picker_popup"]
 
     try:
@@ -109,5 +110,5 @@ def pick_item(win, grid_layout, row_number, client_code):
     caller should treat this as 'flag this PO line, do not continue.'
     """
     popup = open_item_picker(win, grid_layout, row_number)
-    search_by_client_code(popup, grid_layout, client_code)
+    search_by_client_code(win, grid_layout, client_code)
     select_first_result(popup, grid_layout)

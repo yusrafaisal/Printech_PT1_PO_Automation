@@ -111,7 +111,7 @@ except item_picker.ItemPickerError as e:
 
 test_client_code = input("Enter a Client_Code from your item master to test with (e.g. 410-003-490): ").strip()
 try:
-    item_picker.search_by_client_code(popup, grid_layout, test_client_code)
+    item_picker.search_by_client_code(win, grid_layout, test_client_code)
     print("Search + Find completed.")
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}")
