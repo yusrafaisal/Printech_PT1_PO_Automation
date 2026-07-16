@@ -12,14 +12,13 @@ Confirmed behavior:
     as the main Item Information table. Since Find always narrows to
     exactly one matching row, we double-click a FIXED position (first
     result row) rather than searching for it.
-
-STILL NEEDED: the first_result_row_offset in grid_layout.json is a
-placeholder. Measure it the same way we measured the main grid (hover with
-measure_mouse.py over the first result row after a Find that returns one
-match) before this module will work correctly.
+  - Old Delphi/VB6 MDI apps leave stale hidden child windows in memory --
+    _get_popup() must check .is_visible() or it will match a ghost popup
+    and report success when nothing is actually on screen.
 """
 
 import time
+from pywinauto import mouse
 
 
 class ItemPickerError(Exception):
@@ -29,31 +28,47 @@ class ItemPickerError(Exception):
 POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 
 
-def _get_popup(win):
-    try:
-        popup = win.child_window(title_re=POPUP_TITLE_PATTERN, control_type="Window")
-        return popup
-    except Exception as e:
-        raise ItemPickerError(f"Could not find item picker popup: {e}")
+def _get_popup(win, timeout=3.0):
+    """
+    Waits up to `timeout` seconds for the popup to appear AND be visible.
+    Raises ItemPickerError if it never becomes visible -- which means either
+    the Code cell click didn't trigger it, or it's a stale hidden window.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            popup = win.child_window(title_re=POPUP_TITLE_PATTERN, control_type="Window")
+            if popup.exists() and popup.is_visible():
+                return popup
+        except Exception:
+            pass
+        time.sleep(0.2)
+    raise ItemPickerError(
+        "Item picker popup did not appear or is not visible after "
+        f"{timeout}s. The Code cell click may not have triggered it, "
+        "or a stale hidden popup is being matched instead of the real one."
+    )
 
 
 def open_item_picker(win, grid_layout, row_number):
     """
-    Clicks the Code cell for the given row, which triggers the popup to open.
+    Clicks the Code cell for the given row, waits for popup to visibly appear.
     """
-    from erp_driver.grid_filler import click_cell
-    click_cell(win, grid_layout, "Code", row_number)
+    from erp_driver.grid_filler import _focus_code_row1, click_cell
+    if row_number == 1:
+        _focus_code_row1(win, grid_layout)
+    else:
+        click_cell(win, grid_layout, "Code", row_number)
     time.sleep(0.5)
     return _get_popup(win)
 
 
 def search_by_client_code(win, grid_layout, client_code):
     """
-    Sets the filter dropdown to "Client_Code" and types the search value,
-    then clicks Find. Confirmed: Find narrows to exactly one matching row
-    when the client_code is unique (expected case).
+    Re-fetches the popup fresh (live reference), sets filter to Client_Code,
+    types the search value, clicks Find.
     """
-    popup = _get_popup(win)
+    popup = _get_popup(win)  # always re-fetch, never use a passed-in stale ref
     popup_config = grid_layout["item_picker_popup"]
 
     try:
@@ -75,30 +90,23 @@ def search_by_client_code(win, grid_layout, client_code):
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
 
-from pywinauto import mouse
-
-
 def select_first_result(popup, grid_layout):
     """
-    Double-clicks the first result row. Confirmed: Enter does NOT work here,
-    only double-click. Position is fixed since Find always narrows to one
-    row, landing in the same spot every time.
-
-    Uses absolute screen coordinates directly via pywinauto.mouse, matching
-    exactly what measure_mouse.py reports -- avoids the invisible window
-    border/decoration offset issue we hit with window-relative conversion.
+    Double-clicks the first result row using absolute screen coordinates.
+    Confirmed: Enter does NOT select, only double-click works.
     """
     offset = grid_layout["item_picker_popup"]["first_result_row_offset"]
     if offset["x"] is None or offset["y"] is None:
         raise ItemPickerError(
-            "first_result_row_offset not yet measured -- see item_picker.py docstring"
+            "first_result_row_offset not yet measured -- hover over first "
+            "result row with measure_mouse.py after a Find, update grid_layout.json"
         )
 
     try:
         popup.set_focus()
-        time.sleep(0.1)
+        time.sleep(0.2)
         mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
-        time.sleep(0.3)
+        time.sleep(0.5)
     except Exception as e:
         raise ItemPickerError(f"Could not double-click first result row: {e}")
 
@@ -106,9 +114,9 @@ def select_first_result(popup, grid_layout):
 def pick_item(win, grid_layout, row_number, client_code):
     """
     Full sequence: open picker for a given grid row, search by client_code,
-    select the (single) result. Raises ItemPickerError on any failure --
-    caller should treat this as 'flag this PO line, do not continue.'
+    select the single result. Raises ItemPickerError on any failure.
     """
-    popup = open_item_picker(win, grid_layout, row_number)
+    open_item_picker(win, grid_layout, row_number)
     search_by_client_code(win, grid_layout, client_code)
+    popup = _get_popup(win)  # re-fetch after search, before double-click
     select_first_result(popup, grid_layout)
