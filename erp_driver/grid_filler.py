@@ -1,110 +1,113 @@
 """
 grid_filler.py
-Layer 4 (ERP Driver) - fills the Item Information grid. This grid does not
-expose individual cells to UI Automation (confirmed via control_dump.txt),
-so this is the one part of the system that's coordinate-based rather than
-auto_id-based. All fragility from that tradeoff is isolated to this single
-file plus config/grid_layout.json -- nothing else in the system needs to
-know or care that this part works differently.
+Layer 4 (ERP Driver) - fills the Item Information grid using keyboard
+navigation. The grid does not expose individual cells to UI Automation,
+but Tab navigation works reliably between cells (confirmed live 2026-07-16).
+
+Strategy:
+  - ONE coordinate click to focus Code cell row 1 (unavoidable -- no other
+    way to enter the grid from outside it).
+  - ALL subsequent navigation is Tab-driven. No coordinates for any other
+    cell, any other row.
+
+Confirmed Tab sequence per row:
+  Code -> [Name auto-filled, Tab skips it] -> Rate Applied
+       -> Quantity Kgs -> Meters -> Quantity (Pcs) -> Rate -> [next row Code]
+
+Rate Applied: type first letter (P/K/M) + Enter to select, then Tab out.
+After Rate in row N, Tab automatically moves to Code of row N+1 -- so
+rows 2, 3, ... need zero clicks, just item_picker + fill_item_row again.
 """
 
 import time
+from pywinauto import mouse
 
 
 class GridFillError(Exception):
     pass
 
 
-from pywinauto import mouse
-
-
-def _cell_position(grid_layout, column_name, row_number):
+def _focus_code_row1(win, grid_layout):
     """
-    Calculates the ABSOLUTE screen coordinate for a given column/row in the
-    Item Information grid, based on the measured reference point + offsets.
-    No window-relative conversion -- pywinauto.mouse functions take absolute
-    screen coordinates directly, which matches exactly what measure_mouse.py
-    reports, avoiding any ambiguity from invisible window borders/decorations.
+    Single coordinate click to put focus on Code cell, row 1.
+    Reads x/y from grid_layout so the value stays in one place (JSON)
+    and is easy to re-measure for the production server.
+    Only ever called once per order (for row 1). Rows 2+ are reached via Tab.
     """
-    grid = grid_layout["item_information_grid"]
-    ref = grid["row1_reference_point"]
-    row_height = grid["row_height_px"]
-
-    if column_name not in grid["columns_offset_from_code"]:
-        raise GridFillError(f"Unknown column '{column_name}' -- not in grid_layout.json")
-
-    col_offset = grid["columns_offset_from_code"][column_name]
-    row_offset = (row_number - 1) * row_height
-
-    x = ref["x"] + col_offset
-    y = ref["y"] + row_offset
-    return x, y
-
-
-def click_cell(win, grid_layout, column_name, row_number):
-    x, y = _cell_position(grid_layout, column_name, row_number)
+    ref = grid_layout["item_information_grid"]["row1_reference_point"]
+    x, y = ref["x"], ref["y"]
     try:
-        win.set_focus()  # bring the window forward first so the click lands on it
+        win.set_focus()
         time.sleep(0.5)
         mouse.click(button="left", coords=(x, y))
         time.sleep(0.5)
     except Exception as e:
-        raise GridFillError(f"Could not click {column_name} row {row_number} at ({x},{y}): {e}")
+        raise GridFillError(f"Could not click Code cell row 1 at ({x},{y}): {e}")
 
 
-def set_rate_applied(win, grid_layout, row_number, unit_option):
-    """
-    unit_option should be one of: "Pcs", "Kgs", "Meters"
-    Confirmed working pattern: click to open dropdown, type first letter, Enter.
-    """
-    options = grid_layout["rate_applied_dropdown"]["options"]
-    if unit_option not in options:
-        raise GridFillError(f"Unknown unit option '{unit_option}' for Rate Applied")
-
-    first_letter = options[unit_option]
-    click_cell(win, grid_layout, "Rate Applied", row_number)
-    try:
-        win.type_keys(first_letter)
-        win.type_keys("{ENTER}")
-    except Exception as e:
-        raise GridFillError(f"Could not set Rate Applied to '{unit_option}': {e}")
-
-
-def set_quantity(win, grid_layout, row_number, unit_column, quantity_value):
-    """
-    unit_column must match the Rate Applied selection: "Quantity (Pcs)",
-    "Quantity Kgs", or "Meters" -- caller (Layer 3/orchestrator) is
-    responsible for picking the right column based on the item's unit.
-    """
-    click_cell(win, grid_layout, unit_column, row_number)
-    try:
-        win.type_keys("^a")  # select any existing value first
-        win.type_keys(str(quantity_value))
+def _tab(win, count=1):
+    for _ in range(count):
         win.type_keys("{TAB}")
+        time.sleep(0.15)
+
+
+def fill_item_row(win, grid_layout, row_number, rate_applied_option, unit_column, quantity_value, rate_value):
+    """
+    Fills Rate Applied, the correct quantity column, and Rate for one row.
+
+    IMPORTANT -- cursor must already be on the Code cell for this row when
+    called. For row 1: call _focus_code_row1() first, then item_picker,
+    then this. For rows 2+: after the previous row's Rate Tab, cursor is
+    already on next Code -- just call item_picker then this again.
+
+    Args:
+        rate_applied_option : "Pcs", "Kgs", or "Meters"
+        unit_column         : "Quantity (Pcs)", "Quantity Kgs", or "Meters"
+        quantity_value      : numeric
+        rate_value          : numeric (already adjusted, e.g. PO price / 1000)
+    """
+    letter_map = {"Pcs": "P", "Kgs": "K", "Meters": "M"}
+    if rate_applied_option not in letter_map:
+        raise GridFillError(
+            f"Unknown rate_applied_option '{rate_applied_option}' -- must be Pcs, Kgs, or Meters"
+        )
+
+    column_order = ["Quantity Kgs", "Meters", "Quantity (Pcs)"]
+    if unit_column not in column_order:
+        raise GridFillError(
+            f"Unknown unit_column '{unit_column}' -- must be one of {column_order}"
+        )
+
+    # After item picker selects the item, cursor is on Code cell (item filled).
+    # Tab once -> Rate Applied
+    _tab(win, 1)
+
+    # --- Rate Applied ---
+    try:
+        win.type_keys(letter_map[rate_applied_option])
+        win.type_keys("{ENTER}")
+        time.sleep(0.2)
+        _tab(win, 1)  # move to Quantity Kgs
     except Exception as e:
-        raise GridFillError(f"Could not set quantity in '{unit_column}' row {row_number}: {e}")
+        raise GridFillError(f"Rate Applied failed row {row_number}: {e}")
 
+    # --- Quantity columns (Kgs -> Meters -> Pcs): fill target, Tab through rest ---
+    target_idx = column_order.index(unit_column)
+    for i, col in enumerate(column_order):
+        if i == target_idx:
+            try:
+                win.type_keys("^a")
+                win.type_keys(str(quantity_value))
+                _tab(win, 1)
+            except Exception as e:
+                raise GridFillError(f"Quantity fill failed row {row_number} col '{col}': {e}")
+        else:
+            _tab(win, 1)  # skip this column
 
-def set_rate(win, grid_layout, row_number, rate_value):
-    """
-    rate_value should already be adjusted per customer rules (e.g. Coca-Cola
-    PO price / 1000) -- that adjustment happens in Layer 3, not here.
-    """
-    click_cell(win, grid_layout, "Rate", row_number)
+    # --- Rate ---
     try:
         win.type_keys("^a")
         win.type_keys(str(rate_value))
-        win.type_keys("{TAB}")
+        _tab(win, 1)  # moves cursor to Code cell of next row
     except Exception as e:
-        raise GridFillError(f"Could not set rate in row {row_number}: {e}")
-
-
-def fill_item_row(win, grid_layout, row_number, unit_column, quantity, rate, rate_applied_option):
-    """
-    High-level convenience function: fills Rate Applied, Quantity, and Rate
-    for a given row. Does NOT handle the item_code selection (Code cell) --
-    that goes through item_picker.py first, since it opens a popup.
-    """
-    set_rate_applied(win, grid_layout, row_number, rate_applied_option)
-    set_quantity(win, grid_layout, row_number, unit_column, quantity)
-    set_rate(win, grid_layout, row_number, rate)
+        raise GridFillError(f"Rate fill failed row {row_number}: {e}")
