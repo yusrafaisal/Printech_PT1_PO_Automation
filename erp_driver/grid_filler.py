@@ -29,7 +29,7 @@ class GridFillError(Exception):
 
 def _focus_code_row1(win, grid_layout):
     """
-    Single coordinate click to put focus on Code cell, row 1.
+    Double-click the Code cell, row 1, after focusing the window.
     Reads x/y from grid_layout so the value stays in one place (JSON)
     and is easy to re-measure for the production server.
     Only ever called once per order (for row 1). Rows 2+ are reached via Tab.
@@ -41,6 +41,8 @@ def _focus_code_row1(win, grid_layout):
         time.sleep(0.5)
         mouse.click(button="left", coords=(x, y))
         time.sleep(0.5)
+        mouse.click(button="left", coords=(x, y))
+        time.sleep(0.8)
     except Exception as e:
         raise GridFillError(f"Could not click Code cell row 1 at ({x},{y}): {e}")
 
