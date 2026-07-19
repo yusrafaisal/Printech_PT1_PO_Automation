@@ -87,7 +87,7 @@ def fill_date_field(win, field_name, date_str):
     """
     date_field_index = {
         "delivery_date":    1,
-        "customer_po_date": 0,
+        "customer_po_date": 2,
     }
     if field_name not in date_field_index:
         raise FieldFillError(
@@ -131,7 +131,7 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
 
     # --- OC Category (UP arrow navigation) ---
     oc_category_up_counts = {
-        "Registered":    2,
+        "Registered":    3,
         "Un-Registered": 1,
     }
     if oc_category not in oc_category_up_counts:
