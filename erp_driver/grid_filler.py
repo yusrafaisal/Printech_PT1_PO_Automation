@@ -17,9 +17,14 @@ Confirmed Tab sequence per row:
 Rate Applied: type first letter (P/K/M) + Enter to select, then Tab out.
 After Rate in row N, Tab automatically moves to Code of row N+1 -- so
 rows 2, 3, ... need zero clicks, just item_picker + fill_item_row again.
+
+NOTE ON COORDINATES:
+  All coordinates are measured at the ACTUAL RDP session resolution in use
+  (currently 1280x720 RDP client). DO NOT apply any scaling -- pywinauto.mouse
+  uses the same coordinate space as the RDP session. Re-measure if RDP
+  resolution changes.
 """
 
-import ctypes
 import time
 from pywinauto import mouse
 
@@ -28,38 +33,19 @@ class GridFillError(Exception):
     pass
 
 
-def _get_rdp_scale_factor():
-    """
-    Scale measured screen coordinates up when the local RDP client is
-    smaller than the server's logical desktop width.
-    """
-    screen_w = ctypes.windll.user32.GetSystemMetrics(0)
-    server_logical_width = 1920
-    if screen_w < server_logical_width:
-        return server_logical_width / screen_w
-    return 1.0
-
-
-SCALE = _get_rdp_scale_factor()
-
-
 def _focus_code_row1(win, grid_layout):
     """
-    Double-click the Code cell, row 1, after focusing the window.
-    Reads x/y from grid_layout so the value stays in one place (JSON)
-    and is easy to re-measure for the production server.
+    Single click on Code cell row 1 to open the item picker popup.
     Only ever called once per order (for row 1). Rows 2+ are reached via Tab.
+    Single click confirmed to open popup (double-click opens two popups -- avoid).
     """
     ref = grid_layout["item_information_grid"]["row1_reference_point"]
-    x = int(ref["x"] * SCALE)
-    y = int(ref["y"] * SCALE)
+    x, y = ref["x"], ref["y"]
     try:
         win.set_focus()
         time.sleep(0.5)
         mouse.click(button="left", coords=(x, y))
-        time.sleep(0.5)
-        mouse.click(button="left", coords=(x, y))
-        time.sleep(0.8)
+        time.sleep(0.8)  # give popup time to appear
     except Exception as e:
         raise GridFillError(f"Could not click Code cell row 1 at ({x},{y}): {e}")
 
@@ -97,7 +83,7 @@ def fill_item_row(win, grid_layout, row_number, rate_applied_option, unit_column
             f"Unknown unit_column '{unit_column}' -- must be one of {column_order}"
         )
 
-    # After item picker selects the item, cursor is on Code cell (item filled).
+    # After item picker selects item, cursor is on Code cell (item filled).
     # Tab once -> Rate Applied
     _tab(win, 1)
 

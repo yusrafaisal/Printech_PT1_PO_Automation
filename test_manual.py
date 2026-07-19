@@ -1,14 +1,10 @@
 """
 test_manual.py
-Throwaway smoke test -- confirms every erp_driver module works against the
-live PT-1_Sales screen before the parser/orchestrator is built on top.
+Smoke test -- confirms every erp_driver module works against the live
+PT-1_Sales screen before the parser/orchestrator is built on top.
 
 Run from project root:
     C:\\PyPortable\\python.exe test_manual.py
-
-Prerequisites:
-  - PT-1_Sales open and logged in, on the Order Confirmation Information screen
-  - No leftover popups from earlier testing
 """
 
 import json
@@ -57,9 +53,11 @@ except Exception as e:
     print(f"FAILED: {e}"); sys.exit(1)
 pause("Check: OC No. auto-generated? Form otherwise empty?")
 
-# ── STEP 4: Fill top section (including dates) ────────────────────────────────
-print("\n=== STEP 4: Fill top-section fields (Station, Customer, PO#, Dates) ===")
+# ── STEP 4: Fill top section ──────────────────────────────────────────────────
+print("\n=== STEP 4: Fill top-section fields ===")
 test_order_data = {
+    "oc_category":        "Registered",
+    "oc_type":            "Approved",
     "station_code":       "11",
     "customer_code":      "010200030047",
     "customer_po_number": "TEST4500813090",
@@ -67,14 +65,16 @@ test_order_data = {
     "customer_po_date":   "02/04/2026",
 }
 try:
-    field_filler.fill_top_section(win, field_map, test_order_data)
+    field_filler.fill_top_section(win, field_map, grid_layout, test_order_data)
     print("Top fields filled.")
 except field_filler.FieldFillError as e:
     print(f"FAILED: {e}"); sys.exit(1)
 pause(
     "Check on screen:\n"
-    "  Station Code = 11  (name 'PT1 - Dispatch' should appear beside it)\n"
-    "  Customer Code = 010200030047  (name 'COCA'COLA (KARACHI)' beside it)\n"
+    "  OC Category = Registered\n"
+    "  OC Type = Approved\n"
+    "  Station Code = 11  (+name 'PT1 - Dispatch')\n"
+    "  Customer Code = 010200030047  (+name 'COCA'COLA (KARACHI)')\n"
     "  Customer P.O.# = TEST4500813090\n"
     "  Delivery Date = 10/05/2026\n"
     "  Customer PO Date = 02/04/2026\n"
@@ -84,7 +84,7 @@ pause(
 # ── STEP 5: Item row 1 ───────────────────────────────────────────────────────
 print("\n=== STEP 5: Fill item row 1 ===")
 
-print("\nStep 5a: Clicking Code cell row 1 to focus the grid...")
+print("\nStep 5a: Clicking Code cell row 1 to open item picker...")
 try:
     grid_filler._focus_code_row1(win, grid_layout)
     print("Click sent.")
@@ -94,11 +94,10 @@ except grid_filler.GridFillError as e:
 print("\nStep 5b: Locating item picker popup...")
 try:
     popup = item_picker._get_popup(win)
-    print("Popup found.")
+    print("Popup found and visible.")
 except item_picker.ItemPickerError as e:
-    print(f"FAILED: {e}")
-    print("If popup was visually open but this failed -> title mismatch, different problem.")
-    sys.exit(1)
+    print(f"FAILED: {e}"); sys.exit(1)
+
 test_client_code = input("\nEnter a Client_Code to test with (e.g. 410-005-755): ").strip()
 try:
     item_picker.search_by_client_code(win, grid_layout, test_client_code)
@@ -107,12 +106,14 @@ except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}"); sys.exit(1)
 pause("Check: popup filtered to one matching item?")
 
+print("\nNOTE: first_result_row_offset must be measured before this step works.")
+print("If x/y are null in grid_layout.json, this will fail with a clear error.")
 try:
     item_picker.select_first_result(popup, grid_layout)
     print("Double-click on result sent.")
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause("Check: Code + Name populated in row 1 of Item Information grid?")
+pause("Check: Code + Name populated in row 1?")
 
 print("\nStep 5c: Filling Rate Applied, Quantity, Rate for row 1...")
 try:
@@ -123,7 +124,7 @@ try:
         rate_applied_option="Pcs",
         unit_column="Quantity (Pcs)",
         quantity_value=3000000,
-        rate_value=0.70227,   # 702.27 / 1000 per Coca-Cola rate rule
+        rate_value=0.70227,
     )
     print("Row 1 filled.")
 except grid_filler.GridFillError as e:
@@ -133,10 +134,8 @@ pause(
     "  Rate Applied = Pcs\n"
     "  Quantity (Pcs) = 3000000\n"
     "  Rate = 0.70227\n"
-    "  Amount = auto-calculated by ERP\n"
     "All correct?"
 )
 
 print("\n=== ALL STEPS COMPLETED ===")
-print("If everything looked correct, the full driver layer is confirmed working.")
 print("DO NOT click Save -- this was test data. Click Clear or close without saving.")

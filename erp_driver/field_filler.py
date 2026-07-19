@@ -1,20 +1,18 @@
 """
 field_filler.py
 Layer 4 (ERP Driver) - fills the top-section fields of the Order Confirmation
-screen (Station Code, Customer Code, Customer P.O.#, dates, etc.) using the
-auto_id mapping confirmed via map_fields.py.
+screen using auto_id mapping plus coordinate-based clicks for controls
+invisible to UIA (date panes, OC dropdowns).
 
-Key confirmed behaviors (2026-07-16):
-  - Station Code and Customer Code require a TAB keypress after filling
-    for the adjacent name field to populate. set_edit_text alone is not
-    enough -- the ERP only fetches the name on focus-loss.
-  - Delivery Date and Customer PO Date are Pane controls with dropdown
-    arrows. They accept direct typing after a click, but we must click
-    the text area (not the arrow). We select-all then type DD/MM/YYYY.
-    found_index=0 is Delivery Date, found_index=1 is Customer PO Date.
+Confirmed behaviors (2026-07-16):
+  - Station Code + Customer Code need TAB after filling for name to populate.
+  - Delivery Date and Customer PO Date: coordinate click + type DD/MM/YYYY.
+  - OC Category and OC Type: coordinate click + first letter + Enter.
+  All coordinates measured at 1280x720 RDP session resolution.
 """
 
 import time
+from pywinauto import mouse
 
 
 class FieldFillError(Exception):
@@ -23,9 +21,9 @@ class FieldFillError(Exception):
 
 def fill_editable_field(win, field_map, field_name, value, tab_after=False):
     """
-    Fills a single standard Edit field by its auto_id.
-    tab_after=True triggers a TAB keypress after filling -- required for
-    Station Code and Customer Code so the ERP resolves the name lookup.
+    Fills a single Edit field by auto_id.
+    tab_after=True sends TAB after filling -- required for station_code and
+    customer_code so the ERP resolves the adjacent name display field.
     """
     if field_name not in field_map["editable_fields"]:
         raise FieldFillError(f"Unknown field '{field_name}' -- not in erp_field_map.json")
@@ -38,32 +36,26 @@ def fill_editable_field(win, field_map, field_name, value, tab_after=False):
         if tab_after:
             time.sleep(0.2)
             win.type_keys("{TAB}")
-            time.sleep(0.5)  # give ERP time to resolve the name lookup
+            time.sleep(0.5)
     except Exception as e:
         raise FieldFillError(f"Could not fill '{field_name}' (auto_id={auto_id}): {e}")
 
 
-def fill_date_field(win, field_map, field_name, date_str):
+def fill_date_field(win, grid_layout, field_name, date_str):
     """
-    Fills Delivery Date (found_index=0) or Customer PO Date (found_index=1).
-    These are Pane controls with a dropdown arrow -- click the pane to focus,
-    select-all, type DD/MM/YYYY, then Tab out.
-
-    date_str must be pre-formatted as DD/MM/YYYY (Layer 3's responsibility).
+    Fills Delivery Date or Customer PO Date by coordinate click.
+    These are Pane controls invisible to UIA -- click the text area,
+    select-all, type DD/MM/YYYY, Tab out.
+    Coordinates stored in grid_layout["date_fields"].
     """
-    date_field_index = {"delivery_date": 0, "customer_po_date": 1}
-    if field_name not in date_field_index:
-        raise FieldFillError(f"Unknown date field '{field_name}' -- must be delivery_date or customer_po_date")
+    if field_name not in grid_layout["date_fields"]:
+        raise FieldFillError(f"Unknown date field '{field_name}' -- not in grid_layout.json date_fields")
 
-    found_index = date_field_index[field_name]
+    coords = grid_layout["date_fields"][field_name]
     try:
-        # Locate by the current displayed date pattern and position index
-        date_pane = win.child_window(
-            title_re=r"\d{2}/\d{2}/\d{4}",
-            control_type="Pane",
-            found_index=found_index
-        )
-        date_pane.click_input()
+        win.set_focus()
+        time.sleep(0.3)
+        mouse.click(button="left", coords=(coords["x"], coords["y"]))
         time.sleep(0.3)
         win.type_keys("^a")
         win.type_keys(date_str, with_spaces=True)
@@ -74,29 +66,62 @@ def fill_date_field(win, field_map, field_name, date_str):
         raise FieldFillError(f"Could not fill date field '{field_name}': {e}")
 
 
-def fill_top_section(win, field_map, order_data):
+def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
+    """
+    Fills OC Category and OC Type dropdowns by coordinate click.
+    These are owner-drawn controls invisible to UIA.
+    Click to open dropdown, type first letter to select option, Enter to confirm.
+
+    oc_category: "Registered" or "Unregistered"
+    oc_type:     "Approved" (always, for Coca-Cola)
+    """
+    for field_key, value in [("oc_category", oc_category), ("oc_type", oc_type)]:
+        coords = grid_layout["oc_dropdowns"][field_key]
+        try:
+            win.set_focus()
+            time.sleep(0.3)
+            mouse.click(button="left", coords=(coords["x"], coords["y"]))
+            time.sleep(0.3)
+            win.type_keys(value[0].upper())  # R/U for category, A for type
+            time.sleep(0.2)
+            win.type_keys("{ENTER}")
+            time.sleep(0.3)
+        except Exception as e:
+            raise FieldFillError(f"Could not fill OC dropdown '{field_key}': {e}")
+
+
+def fill_top_section(win, field_map, grid_layout, order_data):
     """
     Fills every top-section field from order_data dict, e.g.:
     {
+        "oc_category":        "Registered",
+        "oc_type":            "Approved",
         "station_code":       "11",
         "customer_code":      "010200030047",
         "customer_po_number": "4500813090",
         "delivery_date":      "10/05/2026",    # DD/MM/YYYY
         "customer_po_date":   "02/04/2026"     # DD/MM/YYYY
     }
-    client_code, remarks, pvt_so_number intentionally omitted -> left blank.
     Raises FieldFillError on first failure.
     """
-    # Station Code and Customer Code need Tab after to trigger name resolution
+    # OC Category and OC Type (coordinate-based dropdowns)
+    if "oc_category" in order_data:
+        fill_oc_dropdowns(
+            win, grid_layout,
+            order_data["oc_category"],
+            order_data.get("oc_type", "Approved")
+        )
+
+    # Station Code + Customer Code (Tab after each for name resolution)
     for key in ["station_code", "customer_code"]:
         if key in order_data:
             fill_editable_field(win, field_map, key, order_data[key], tab_after=True)
 
-    # Customer PO# does not need Tab after
+    # Customer PO# (no Tab needed)
     if "customer_po_number" in order_data:
-        fill_editable_field(win, field_map, "customer_po_number", order_data["customer_po_number"], tab_after=False)
+        fill_editable_field(win, field_map, "customer_po_number", order_data["customer_po_number"])
 
-    # Date fields
+    # Dates (coordinate-based clicks)
     for key in ["delivery_date", "customer_po_date"]:
         if key in order_data:
-            fill_date_field(win, field_map, key, order_data[key])
+            fill_date_field(win, grid_layout, key, order_data[key])
