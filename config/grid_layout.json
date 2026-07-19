@@ -28,7 +28,7 @@
   },
   "oc_dropdowns": {
     "_comment": "Owner-drawn dropdowns invisible to UIA. Measured 2026-07-16 at 1280x720.",
-    "oc_category": {"x": 354, "y": 139},
+    "oc_category": {"x": 500, "y": 200},
     "oc_type":     {"x": 496, "y": 144}
   },
   "item_picker_popup": {

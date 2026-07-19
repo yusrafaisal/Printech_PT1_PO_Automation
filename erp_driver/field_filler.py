@@ -2,17 +2,19 @@
 field_filler.py
 Layer 4 (ERP Driver) - fills the top-section fields of the Order Confirmation
 screen using auto_id mapping plus coordinate-based clicks for controls
-invisible to UIA (date panes, OC dropdowns).
+invisible to UIA (OC dropdowns) and UIA-based clicks for date panes.
 
 Confirmed behaviors (2026-07-19):
   - Station Code + Customer Code need TAB after filling for name to populate.
-  - Delivery Date and Customer PO Date: coordinate click + HOME + Shift+END + type.
-  - OC Category: coordinate click + UP arrow (empty -> Un-Registered -> Registered).
-      Registered   = 2x UP
+  - Delivery Date and Customer PO Date: located via UIA title_re pattern,
+    found_index=1 for delivery, found_index=0 for customer PO (confirmed).
+  - OC Category: coordinate click + UP arrow navigation (empty->Un-Reg->Reg).
+      Registered    = 2x UP
       Un-Registered = 1x UP
-  - OC Type: coordinate click + first letter (A=Approved, C=Cancel, H=Hold, M=Material Order).
-  - After Clear + New, focus may land on Print button -- close any stray Print
-    dialog and establish safe focus before sending any keypresses.
+  - OC Type: coordinate click + first letter (A=Approved, C=Cancel,
+      H=Hold, M=Material Order) -- first-letter selection confirmed working.
+  - After Clear + New, focus may land on Print button -- close any stray
+    Print dialog and establish safe focus before sending keypresses.
   All coordinates measured at 1280x720 RDP session resolution.
 """
 
@@ -26,8 +28,8 @@ class FieldFillError(Exception):
 
 def _safe_focus(win):
     """
-    Clicks a safe neutral area (OC No. field) to move focus away from
-    the Print button which gets focus after Clear + New.
+    Clicks a safe neutral area to move focus away from the Print button
+    which gets focus after Clear + New.
     """
     try:
         win.set_focus()
@@ -76,21 +78,30 @@ def fill_editable_field(win, field_map, field_name, value, tab_after=False):
         raise FieldFillError(f"Could not fill '{field_name}' (auto_id={auto_id}): {e}")
 
 
-def fill_date_field(win, grid_layout, field_name, date_str):
+def fill_date_field(win, field_name, date_str):
     """
-    Fills Delivery Date or Customer PO Date by coordinate click.
-    select-all (^a) doesn't work on these Pane controls -- use HOME +
-    Shift+END to select existing text, then type the new value.
-    date_str must be DD/MM/YYYY (Layer 3's responsibility to format).
+    Fills Delivery Date or Customer PO Date via UIA child_window lookup.
+    These are Pane controls with a date title -- located by title_re pattern
+    and found_index (0=Customer PO Date, 1=Delivery Date, confirmed live).
+    date_str must be DD/MM/YYYY.
     """
-    if field_name not in grid_layout["date_fields"]:
-        raise FieldFillError(f"Unknown date field '{field_name}' -- not in grid_layout.json")
+    date_field_index = {
+        "delivery_date":    1,
+        "customer_po_date": 0,
+    }
+    if field_name not in date_field_index:
+        raise FieldFillError(
+            f"Unknown date field '{field_name}' -- must be 'delivery_date' or 'customer_po_date'"
+        )
 
-    coords = grid_layout["date_fields"][field_name]
+    found_index = date_field_index[field_name]
     try:
-        win.set_focus()
-        time.sleep(0.3)
-        mouse.click(button="left", coords=(coords["x"], coords["y"]))
+        date_pane = win.child_window(
+            title_re=r"\d{2}/\d{2}/\d{4}",
+            control_type="Pane",
+            found_index=found_index
+        )
+        date_pane.click_input()
         time.sleep(0.3)
         win.type_keys("{HOME}")
         win.type_keys("+{END}")   # select all existing text
@@ -201,7 +212,7 @@ def fill_top_section(win, field_map, grid_layout, order_data):
             win, field_map, "customer_po_number", order_data["customer_po_number"]
         )
 
-    # Dates (coordinate-based)
+    # Dates (UIA-based, no coordinates needed)
     for key in ["delivery_date", "customer_po_date"]:
         if key in order_data:
-            fill_date_field(win, grid_layout, key, order_data[key])
+            fill_date_field(win, key, order_data[key])
