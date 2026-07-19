@@ -75,17 +75,26 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     oc_category: "Registered" or "Unregistered"
     oc_type:     "Approved" (always, for Coca-Cola)
     """
+    # Click OC No. field first to establish safe neutral focus before
+    # clicking the dropdowns -- avoids stray keypresses hitting buttons
+    try:
+        oc_no_field = win.child_window(auto_id="19", control_type="Edit")
+        oc_no_field.click_input()
+        time.sleep(0.4)
+    except Exception:
+        pass  # best-effort, not fatal
+
     for field_key, value in [("oc_category", oc_category), ("oc_type", oc_type)]:
         coords = grid_layout["oc_dropdowns"][field_key]
         try:
             win.set_focus()
             time.sleep(0.3)
             mouse.click(button="left", coords=(coords["x"], coords["y"]))
-            time.sleep(0.3)
+            time.sleep(0.5)  # wait for dropdown to open
             win.type_keys(value[0].upper())  # R/U for category, A for type
-            time.sleep(0.2)
-            win.type_keys("{ENTER}")
             time.sleep(0.3)
+            win.type_keys("{ENTER}")
+            time.sleep(0.5)  # wait for selection to register
         except Exception as e:
             raise FieldFillError(f"Could not fill OC dropdown '{field_key}': {e}")
 
