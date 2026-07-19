@@ -6,13 +6,12 @@ invisible to UIA (OC dropdowns) and UIA-based clicks for date panes.
 
 Confirmed behaviors (2026-07-19):
   - Station Code + Customer Code need TAB after filling for name to populate.
-  - Delivery Date and Customer PO Date: located via UIA title_re pattern,
-    found_index=1 for delivery, found_index=0 for customer PO (confirmed).
-  - OC Category: coordinate click + UP arrow navigation (empty->Un-Reg->Reg).
-      Registered    = 2x UP
-      Un-Registered = 1x UP
+  - Delivery Date (found_index=1) and Customer PO Date (found_index=2):
+    located via UIA title_re pattern.
+  - OC Category: dropdown closes after each UP keypress, so Registered needs
+    two separate click+UP sequences. Un-Registered needs one click+UP.
   - OC Type: coordinate click + first letter (A=Approved, C=Cancel,
-      H=Hold, M=Material Order) -- first-letter selection confirmed working.
+    H=Hold, M=Material Order) -- first-letter selection confirmed working.
   - After Clear + New, focus may land on Print button -- close any stray
     Print dialog and establish safe focus before sending keypresses.
   All coordinates measured at 1280x720 RDP session resolution.
@@ -81,13 +80,12 @@ def fill_editable_field(win, field_map, field_name, value, tab_after=False):
 def fill_date_field(win, field_name, date_str):
     """
     Fills Delivery Date or Customer PO Date via UIA child_window lookup.
-    These are Pane controls with a date title -- located by title_re pattern
-    and found_index (0=Customer PO Date, 1=Delivery Date, confirmed live).
+    found_index=1 for delivery_date, found_index=2 for customer_po_date.
     date_str must be DD/MM/YYYY.
     """
     date_field_index = {
-        "delivery_date":    2,
-        "customer_po_date": 1,
+        "delivery_date":    1,
+        "customer_po_date": 2,
     }
     if field_name not in date_field_index:
         raise FieldFillError(
@@ -104,7 +102,7 @@ def fill_date_field(win, field_name, date_str):
         date_pane.click_input()
         time.sleep(0.3)
         win.type_keys("{HOME}")
-        win.type_keys("+{END}")   # select all existing text
+        win.type_keys("+{END}")
         time.sleep(0.1)
         win.type_keys(date_str, with_spaces=True)
         time.sleep(0.2)
@@ -118,38 +116,45 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     """
     Fills OC Category and OC Type dropdowns.
 
-    OC Category is owner-drawn, does NOT support first-letter selection.
-    Navigate with UP arrow from default empty state:
-      Registered    = 2x UP
-      Un-Registered = 1x UP
+    OC Category: dropdown closes after each UP keypress.
+      Registered    = click+UP, then click+UP again (two separate sequences)
+      Un-Registered = click+UP once
 
-    OC Type DOES support first-letter selection:
-      A = Approved, C = Cancel, H = Hold, M = Material Order
+    OC Type supports first-letter selection:
+      A=Approved, C=Cancel, H=Hold, M=Material Order
     """
     _close_print_dialog_if_open(win)
     _safe_focus(win)
 
-    # --- OC Category (UP arrow navigation) ---
-    oc_category_up_counts = {
-        "Registered":    3,
-        "Un-Registered": 1,
-    }
-    if oc_category not in oc_category_up_counts:
+    # --- OC Category ---
+    if oc_category not in ("Registered", "Un-Registered"):
         raise FieldFillError(
             f"Unknown oc_category '{oc_category}' -- must be 'Registered' or 'Un-Registered'"
         )
 
     coords = grid_layout["oc_dropdowns"]["oc_category"]
     try:
-        win.set_focus()
-        time.sleep(0.3)
-        mouse.click(button="left", coords=(coords["x"], coords["y"]))
-        time.sleep(0.5)
-        for _ in range(oc_category_up_counts[oc_category]):
+        if oc_category == "Registered":
+            # First click+UP: empty -> Un-Registered (dropdown closes)
+            win.set_focus()
+            time.sleep(0.3)
+            mouse.click(button="left", coords=(coords["x"], coords["y"]))
+            time.sleep(0.5)
             win.type_keys("{UP}")
-            time.sleep(0.2)
-        win.type_keys("{ENTER}")
-        time.sleep(0.5)
+            time.sleep(0.5)
+            # Second click+UP: Un-Registered -> Registered (dropdown closes)
+            mouse.click(button="left", coords=(coords["x"], coords["y"]))
+            time.sleep(0.5)
+            win.type_keys("{UP}")
+            time.sleep(0.5)
+        else:  # Un-Registered
+            # One click+UP: empty -> Un-Registered (dropdown closes)
+            win.set_focus()
+            time.sleep(0.3)
+            mouse.click(button="left", coords=(coords["x"], coords["y"]))
+            time.sleep(0.5)
+            win.type_keys("{UP}")
+            time.sleep(0.5)
     except Exception as e:
         raise FieldFillError(f"Could not fill OC Category: {e}")
 
