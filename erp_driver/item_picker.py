@@ -7,18 +7,14 @@ Information grid.
 Confirmed behavior:
   - Popup is nested INSIDE the main PT-1_Sales window, not a separate
     top-level window (found via popup_dump.txt).
-  - Filter dropdown and search box ARE addressable by auto_id.
-  - The results grid itself is NOT addressable -- same custom-grid problem
-    as the main Item Information table. Since Find always narrows to
-    exactly one matching row, we double-click a FIXED position (first
-    result row) rather than searching for it.
-  - Old Delphi/VB6 MDI apps leave stale hidden child windows in memory --
-    _get_popup() must check .is_visible() or it will match a ghost popup
-    and report success when nothing is actually on screen.
-
-NOTE ON COORDINATES:
-  All coordinates measured at 1280x720 RDP session resolution. No scaling
-  applied -- pywinauto.mouse uses the same coordinate space as the RDP session.
+  - Filter dropdown (auto_id=5) options: ItemCode, Item, Client_Code.
+    dropdown.select() fails with COM error on this custom control -- use
+    click_input() + type_keys() instead.
+  - Search box (auto_id=7) accepts set_edit_text() fine.
+  - Find button located by title "Find", control_type Pane.
+  - Results grid NOT addressable -- double-click fixed coordinate (first row).
+  - Old MDI apps leave stale hidden child windows -- _get_popup() checks
+    .is_visible() to avoid matching ghost popups.
 """
 
 import time
@@ -35,8 +31,6 @@ POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 def _get_popup(win, timeout=3.0):
     """
     Waits up to `timeout` seconds for the popup to appear AND be visible.
-    Raises ItemPickerError if it never becomes visible -- which means either
-    the Code cell click didn't trigger it, or it's a stale hidden window.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -48,9 +42,9 @@ def _get_popup(win, timeout=3.0):
             pass
         time.sleep(0.2)
     raise ItemPickerError(
-        "Item picker popup did not appear or is not visible after "
-        f"{timeout}s. The Code cell click may not have triggered it, "
-        "or a stale hidden popup is being matched instead of the real one."
+        f"Item picker popup did not appear or is not visible after {timeout}s. "
+        "The Code cell click may not have triggered it, or a stale hidden popup "
+        "is being matched instead of the real one."
     )
 
 
@@ -66,27 +60,40 @@ def open_item_picker(win, grid_layout, row_number):
 
 def search_by_client_code(win, grid_layout, client_code):
     """
-    Re-fetches the popup fresh (live reference), sets filter to Client_Code,
-    types the search value, clicks Find.
+    Re-fetches the popup fresh, sets filter dropdown to Client_Code via
+    click_input + type_keys (dropdown.select() fails with COM error on this
+    custom control), types the client code, clicks Find.
     """
-    popup = _get_popup(win)  # always re-fetch, never use a passed-in stale ref
+    popup = _get_popup(win)
     popup_config = grid_layout["item_picker_popup"]
 
     try:
+        # --- Filter dropdown: click to open, type option, Enter to select ---
         filter_dropdown = popup.child_window(
             auto_id=popup_config["filter_dropdown_auto_id"], control_type="ComboBox"
         )
-        filter_dropdown.select("Client_Code")
+        filter_dropdown.click_input()
+        time.sleep(0.4)
+        popup.type_keys("Client_Code", with_spaces=True)
+        time.sleep(0.2)
+        popup.type_keys("{ENTER}")
+        time.sleep(0.3)
 
+        # --- Search box: type client code ---
         search_box = popup.child_window(
             auto_id=popup_config["search_box_auto_id"], control_type="Edit"
         )
         search_box.set_focus()
         search_box.set_edit_text(client_code)
+        time.sleep(0.2)
 
-        find_btn = popup.child_window(title=popup_config["find_button_title"], control_type="Pane")
+        # --- Find button ---
+        find_btn = popup.child_window(
+            title=popup_config["find_button_title"], control_type="Pane"
+        )
         find_btn.click_input()
-        time.sleep(0.5)
+        time.sleep(0.8)  # give ERP time to filter results
+
     except Exception as e:
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
@@ -95,8 +102,8 @@ def select_first_result(popup, grid_layout):
     """
     Double-clicks the first result row using absolute screen coordinates.
     Confirmed: Enter does NOT select, only double-click works.
-    Coordinates stored in grid_layout["item_picker_popup"]["first_result_row_offset"].
-    Must be measured at 1280x720 RDP resolution with measure_mouse.py.
+    Coordinates in grid_layout["item_picker_popup"]["first_result_row_offset"].
+    Must be measured at current RDP resolution with measure_mouse.py.
     """
     offset = grid_layout["item_picker_popup"]["first_result_row_offset"]
     if offset["x"] is None or offset["y"] is None:
@@ -111,13 +118,16 @@ def select_first_result(popup, grid_layout):
         mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
         time.sleep(0.5)
     except Exception as e:
-        raise ItemPickerError(f"Could not double-click first result row at ({offset['x']},{offset['y']}): {e}")
+        raise ItemPickerError(
+            f"Could not double-click first result row at "
+            f"({offset['x']},{offset['y']}): {e}"
+        )
 
 
 def pick_item(win, grid_layout, row_number, client_code):
     """
-    Full sequence: open picker for a given grid row, search by client_code,
-    select the single result. Raises ItemPickerError on any failure.
+    Full sequence: open picker, search by client_code, select result.
+    Raises ItemPickerError on any failure.
     """
     open_item_picker(win, grid_layout, row_number)
     search_by_client_code(win, grid_layout, client_code)

@@ -98,7 +98,9 @@ try:
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}"); sys.exit(1)
 
-test_client_code = input("\nEnter a Client_Code to test with (e.g. 410-005-755): ").strip()
+# Hardcoded for testing -- will come from parsed PDF in production
+test_client_code = "410-005-755"
+print(f"Searching for client code: {test_client_code}")
 try:
     item_picker.search_by_client_code(win, grid_layout, test_client_code)
     print("Search + Find completed.")
