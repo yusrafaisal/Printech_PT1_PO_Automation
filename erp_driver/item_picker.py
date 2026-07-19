@@ -15,9 +15,12 @@ Confirmed behavior:
   - Old Delphi/VB6 MDI apps leave stale hidden child windows in memory --
     _get_popup() must check .is_visible() or it will match a ghost popup
     and report success when nothing is actually on screen.
+
+NOTE ON COORDINATES:
+  All coordinates measured at 1280x720 RDP session resolution. No scaling
+  applied -- pywinauto.mouse uses the same coordinate space as the RDP session.
 """
 
-from erp_driver.grid_filler import SCALE
 import time
 from pywinauto import mouse
 
@@ -55,11 +58,8 @@ def open_item_picker(win, grid_layout, row_number):
     """
     Clicks the Code cell for the given row, waits for popup to visibly appear.
     """
-    from erp_driver.grid_filler import _focus_code_row1, click_cell
-    if row_number == 1:
-        _focus_code_row1(win, grid_layout)
-    else:
-        click_cell(win, grid_layout, "Code", row_number)
+    from erp_driver.grid_filler import _focus_code_row1
+    _focus_code_row1(win, grid_layout)
     time.sleep(0.5)
     return _get_popup(win)
 
@@ -95,6 +95,8 @@ def select_first_result(popup, grid_layout):
     """
     Double-clicks the first result row using absolute screen coordinates.
     Confirmed: Enter does NOT select, only double-click works.
+    Coordinates stored in grid_layout["item_picker_popup"]["first_result_row_offset"].
+    Must be measured at 1280x720 RDP resolution with measure_mouse.py.
     """
     offset = grid_layout["item_picker_popup"]["first_result_row_offset"]
     if offset["x"] is None or offset["y"] is None:
@@ -103,16 +105,13 @@ def select_first_result(popup, grid_layout):
             "result row with measure_mouse.py after a Find, update grid_layout.json"
         )
 
-    x = int(offset["x"] * SCALE)
-    y = int(offset["y"] * SCALE)
-
     try:
         popup.set_focus()
         time.sleep(0.2)
-        mouse.double_click(button="left", coords=(x, y))
+        mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
         time.sleep(0.5)
     except Exception as e:
-        raise ItemPickerError(f"Could not double-click first result row at ({x},{y}): {e}")
+        raise ItemPickerError(f"Could not double-click first result row at ({offset['x']},{offset['y']}): {e}")
 
 
 def pick_item(win, grid_layout, row_number, client_code):
