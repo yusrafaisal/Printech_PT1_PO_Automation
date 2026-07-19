@@ -86,8 +86,8 @@ def fill_date_field(win, field_name, date_str):
     date_str must be DD/MM/YYYY.
     """
     date_field_index = {
-        "delivery_date":    1,
-        "customer_po_date": 2,
+        "delivery_date":    2,
+        "customer_po_date": 1,
     }
     if field_name not in date_field_index:
         raise FieldFillError(
