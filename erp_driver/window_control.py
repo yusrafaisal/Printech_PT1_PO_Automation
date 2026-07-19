@@ -62,7 +62,7 @@ def start_new_order(win, field_map):
 
     new_btn = win.child_window(title=buttons["new"], control_type="Pane")
     new_btn.click_input()
-    time.sleep(0.5)
+    time.sleep(1.5)
 
     # Caller should verify OC No. field is now populated before proceeding --
     # see verification.py once written.

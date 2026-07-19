@@ -8,6 +8,8 @@ Confirmed behaviors (2026-07-16):
   - Station Code + Customer Code need TAB after filling for name to populate.
   - Delivery Date and Customer PO Date: coordinate click + type DD/MM/YYYY.
   - OC Category and OC Type: coordinate click + first letter + Enter.
+  - After Clear + New, focus lands on Print button -- must close any stray
+    Print dialog and establish safe focus before sending any keypresses.
   All coordinates measured at 1280x720 RDP session resolution.
 """
 
@@ -17,6 +19,38 @@ from pywinauto import mouse
 
 class FieldFillError(Exception):
     pass
+
+
+def _safe_focus(win):
+    """
+    Clicks the OC No. field area to establish safe neutral focus before
+    any coordinate-based dropdown clicks. Prevents stray keypresses from
+    hitting the Print button which gets focus after Clear + New.
+    """
+    try:
+        win.set_focus()
+        time.sleep(0.3)
+        mouse.click(button="left", coords=(190, 205))  # OC No. field area
+        time.sleep(0.4)
+    except Exception:
+        pass  # best-effort, not fatal
+
+
+def _close_print_dialog_if_open(win):
+    """
+    After Clear + New, a stray keypress can trigger the Print dialog.
+    Detect and close it before proceeding.
+    """
+    try:
+        print_dialog = win.child_window(title="Printing Options...", control_type="Window")
+        if print_dialog.exists() and print_dialog.is_visible():
+            exit_btn = print_dialog.child_window(title="Exit", control_type="Button")
+            exit_btn.click_input()
+            time.sleep(0.4)
+            print("[WARNING] Print dialog was open -- closed it. "
+                  "Consider increasing sleep after start_new_order().")
+    except Exception:
+        pass  # no dialog open, fine
 
 
 def fill_editable_field(win, field_map, field_name, value, tab_after=False):
@@ -75,14 +109,11 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     oc_category: "Registered" or "Unregistered"
     oc_type:     "Approved" (always, for Coca-Cola)
     """
-    # Click OC No. field first to establish safe neutral focus before
-    # clicking the dropdowns -- avoids stray keypresses hitting buttons
-    try:
-        oc_no_field = win.child_window(auto_id="19", control_type="Edit")
-        oc_no_field.click_input()
-        time.sleep(0.4)
-    except Exception:
-        pass  # best-effort, not fatal
+    # Close any stray Print dialog first
+    _close_print_dialog_if_open(win)
+
+    # Establish safe neutral focus before sending any keypresses
+    _safe_focus(win)
 
     for field_key, value in [("oc_category", oc_category), ("oc_type", oc_type)]:
         coords = grid_layout["oc_dropdowns"][field_key]
