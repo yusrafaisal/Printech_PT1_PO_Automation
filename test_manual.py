@@ -53,7 +53,7 @@ except Exception as e:
     print(f"FAILED: {e}"); sys.exit(1)
 pause("Check: OC No. auto-generated? Form otherwise empty?")
 
-# ── STEP 4: Fill top section ──────────────────────────────────────────────────
+# ── STEP 4: Fill top section ─────────────────────────────────────────────────
 print("\n=== STEP 4: Fill top-section fields ===")
 test_order_data = {
     "oc_category":        "Registered",
@@ -84,39 +84,17 @@ pause(
 # ── STEP 5: Item row 1 ───────────────────────────────────────────────────────
 print("\n=== STEP 5: Fill item row 1 ===")
 
-print("\nStep 5a: Clicking Code cell row 1 to open item picker...")
-try:
-    grid_filler._focus_code_row1(win, grid_layout)
-    print("Click sent.")
-except grid_filler.GridFillError as e:
-    print(f"FAILED: {e}"); sys.exit(1)
-
-print("\nStep 5b: Locating item picker popup...")
-try:
-    popup = item_picker._get_popup(win)
-    print("Popup found and visible.")
-except item_picker.ItemPickerError as e:
-    print(f"FAILED: {e}"); sys.exit(1)
-
-# Hardcoded for testing -- will come from parsed PDF in production
+# 5a+5b: open picker, search, select — all in one flow, no intermediate pause
 test_client_code = "410-005-755"
-print(f"Searching for client code: {test_client_code}")
+print(f"Step 5a-b: Opening item picker and selecting '{test_client_code}'...")
 try:
-    item_picker.search_by_client_code(win, grid_layout, test_client_code)
-    print("Search + Find completed.")
-except item_picker.ItemPickerError as e:
-    print(f"FAILED: {e}"); sys.exit(1)
-pause("Check: popup filtered to one matching item?")
-
-print("\nNOTE: first_result_row_offset must be measured before this step works.")
-print("If x/y are null in grid_layout.json, this will fail with a clear error.")
-try:
-    item_picker.select_first_result(popup, grid_layout)
-    print("Double-click on result sent.")
+    item_picker.pick_item(win, grid_layout, row_number=1, client_code=test_client_code)
+    print("Item selected.")
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}"); sys.exit(1)
 pause("Check: Code + Name populated in row 1?")
 
+# 5c: fill remaining row fields
 print("\nStep 5c: Filling Rate Applied, Quantity, Rate for row 1...")
 try:
     grid_filler.fill_item_row(

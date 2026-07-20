@@ -12,9 +12,8 @@ Confirmed behavior:
   - Search box (auto_id=7) accepts set_edit_text() fine.
   - Find button located by title "Find", control_type Pane.
   - Results grid NOT addressable via UIA. After Find filters to one result:
-    click the delivery_date coordinate (306, 257) which falls behind the popup
-    -- popup intercepts this as a click on the results grid row -- then send
-    ENTER to confirm. Confirmed working 2026-07-20.
+    click _RESULT_ROW_CLICK_COORD to focus the results grid, then send ENTER
+    to confirm selection. Confirmed working approach 2026-07-20.
   - Old MDI apps leave stale hidden child windows -- _get_popup() checks
     .is_visible() to avoid ghost popups.
 """
@@ -33,9 +32,10 @@ POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 # Measured 2026-07-20 at 1280x720 RDP resolution
 FILTER_DROPDOWN_COORD = (263, 900)
 
-# Coordinate that falls behind the popup over the delivery_date field.
-# Clicking here is intercepted by the popup as a click on the results grid row.
-# From grid_layout.json date_fields.delivery_date, confirmed 2026-07-20.
+# Coordinate that falls on the first result row in the results grid.
+# The results grid is a custom-drawn control not addressable via UIA.
+# Clicking here focuses the grid/row, then ENTER confirms selection.
+# Measured 2026-07-20 at 1280x720 RDP resolution.
 _RESULT_ROW_CLICK_COORD = (537, 274)
 
 
@@ -115,20 +115,22 @@ def select_first_result(win, grid_layout):
     """
     Selects the first (and only, after filtering) result row.
 
-    Strategy: click the delivery_date coordinate (306, 257) which sits behind
-    the popup. The popup intercepts this as a click on the results grid row,
-    selecting it. Then send ENTER to confirm and populate Code/Name fields.
+    Strategy: click _RESULT_ROW_CLICK_COORD to focus the results grid on the
+    first row, then send ENTER to confirm and populate Code/Name fields.
 
-    Coordinate double-click on the grid itself is unreliable (custom-drawn
-    control). DOWN+ENTER unreliable (focus not on grid after Find).
-    This approach confirmed working 2026-07-20.
+    DOWN+ENTER alone is unreliable because focus stays on the search box after
+    Find. The coordinate click shifts focus to the grid, then ENTER confirms.
     """
     try:
+        # Click to focus the first result row in the grid
         mouse.click(button="left", coords=_RESULT_ROW_CLICK_COORD)
         time.sleep(0.3)
+        # Popup must still be visible; send ENTER to confirm selection
         popup = _get_popup(win)
         popup.type_keys("{ENTER}")
         time.sleep(0.5)
+    except ItemPickerError:
+        raise
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")
 
