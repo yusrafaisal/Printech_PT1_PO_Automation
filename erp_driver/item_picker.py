@@ -5,19 +5,15 @@ Information..." popup that appears when clicking a Code cell in the Item
 Information grid.
 
 Confirmed behavior:
-  - Popup is nested INSIDE the main PT-1_Sales window, not a separate
-    top-level window (found via popup_dump.txt).
-  - Filter dropdown (auto_id=5) options: ItemCode, Item, Client_Code,
-    FileNo, Item_Unit, CustomerCode, UnActive.
-    Selecting by first letter works when dropdown has focus:
-      click dropdown -> type "C" -> Enter -> selects Client_Code.
-    Must use filter_dropdown.type_keys() not popup.type_keys() so
-    keystrokes go to the dropdown, not the search box.
+  - Popup nested INSIDE main PT-1_Sales window (not top-level).
+  - Filter dropdown (auto_id=5) click_input() lands on wrong control --
+    use absolute coordinate click instead (measured 2026-07-20 at 1280x720).
+  - First-letter selection works on filter dropdown: C = Client_Code.
   - Search box (auto_id=7) accepts set_edit_text() fine.
   - Find button located by title "Find", control_type Pane.
   - Results grid NOT addressable -- double-click fixed coordinate (first row).
   - Old MDI apps leave stale hidden child windows -- _get_popup() checks
-    .is_visible() to avoid matching ghost popups.
+    .is_visible() to avoid ghost popups.
 """
 
 import time
@@ -29,6 +25,10 @@ class ItemPickerError(Exception):
 
 
 POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
+
+# Absolute coordinate of the filter dropdown ("Item" box, bottom-left of popup)
+# Measured 2026-07-20 at 1280x720 RDP resolution
+FILTER_DROPDOWN_COORD = (233, 594)
 
 
 def _get_popup(win, timeout=3.0):
@@ -63,29 +63,27 @@ def open_item_picker(win, grid_layout, row_number):
 
 def search_by_client_code(win, grid_layout, client_code):
     """
-    Re-fetches the popup fresh, sets filter to Client_Code by:
-      1. Clicking the filter dropdown to give it focus
-      2. Sending "C" + Enter via filter_dropdown.type_keys() (not popup,
-         so keystroke goes to dropdown not search box)
-      3. Clicking search box and setting client_code value
-      4. Clicking Find
+    Re-fetches the popup, sets filter to Client_Code via coordinate click
+    + first-letter selection (C = Client_Code), then types client code and
+    clicks Find.
     """
     popup = _get_popup(win)
     popup_config = grid_layout["item_picker_popup"]
 
     try:
-        # --- Filter dropdown: click for focus, type C + Enter ---
-        filter_dropdown = popup.child_window(
-            auto_id=popup_config["filter_dropdown_auto_id"], control_type="ComboBox"
-        )
-        filter_dropdown.click_input()
+        # --- Filter dropdown: coordinate click to open, C + Enter to select ---
+        win.set_focus()
+        time.sleep(0.3)
+        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
         time.sleep(0.4)
-        filter_dropdown.type_keys("C")   # C = Client_Code (first letter match)
+        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
+        time.sleep(0.4)  # second click opens the dropdown list
+        popup.type_keys("C")   # C = Client_Code
         time.sleep(0.2)
-        filter_dropdown.type_keys("{ENTER}")
+        popup.type_keys("{ENTER}")
         time.sleep(0.3)
 
-        # --- Search box: click to focus, then set value ---
+        # --- Search box: click to focus, set value ---
         search_box = popup.child_window(
             auto_id=popup_config["search_box_auto_id"], control_type="Edit"
         )
