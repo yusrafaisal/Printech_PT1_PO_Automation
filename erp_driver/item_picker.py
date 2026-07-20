@@ -36,7 +36,7 @@ FILTER_DROPDOWN_COORD = (263, 900)
 # The results grid is a custom-drawn control not addressable via UIA.
 # Clicking here focuses the grid/row, then ENTER confirms selection.
 # Measured 2026-07-20 at 1280x720 RDP resolution.
-_RESULT_ROW_CLICK_COORD = (537, 274)
+RESULT_ROW_CLICK_COORD = (537, 290)
 
 
 def _get_popup(win, timeout=3.0):
@@ -112,13 +112,8 @@ def search_by_client_code(win, grid_layout, client_code):
 
 def select_first_result(win, grid_layout):
     try:
-        popup = _get_popup(win)          # popup is still open here
-        popup.type_keys("{DOWN}")        # moves selection to first row
-        time.sleep(0.3)
-        popup.type_keys("{ENTER}")       # confirms — same as manual
-        time.sleep(1.0)                  # wait for grid to populate
-    except ItemPickerError:
-        raise
+        mouse.double_click(button="left", coords=_RESULT_ROW_CLICK_COORD)
+        time.sleep(1.0)  # wait for popup to close and grid to populate
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")
 
