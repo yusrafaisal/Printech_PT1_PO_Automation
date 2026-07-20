@@ -11,8 +11,10 @@ Confirmed behavior:
   - First-letter selection works on filter dropdown: C = Client_Code.
   - Search box (auto_id=7) accepts set_edit_text() fine.
   - Find button located by title "Find", control_type Pane.
-  - Results grid NOT addressable -- after Find filters to one result,
-    send DOWN arrow to select the row then ENTER to confirm.
+  - Results grid NOT addressable via UIA. After Find filters to one result:
+    click the delivery_date coordinate (306, 257) which falls behind the popup
+    -- popup intercepts this as a click on the results grid row -- then send
+    ENTER to confirm. Confirmed working 2026-07-20.
   - Old MDI apps leave stale hidden child windows -- _get_popup() checks
     .is_visible() to avoid ghost popups.
 """
@@ -30,6 +32,11 @@ POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 # Absolute coordinate of the filter dropdown ("Item" box, bottom-left of popup)
 # Measured 2026-07-20 at 1280x720 RDP resolution
 FILTER_DROPDOWN_COORD = (263, 900)
+
+# Coordinate that falls behind the popup over the delivery_date field.
+# Clicking here is intercepted by the popup as a click on the results grid row.
+# From grid_layout.json date_fields.delivery_date, confirmed 2026-07-20.
+_RESULT_ROW_CLICK_COORD = (306, 257)
 
 
 def _get_popup(win, timeout=3.0):
@@ -106,20 +113,24 @@ def search_by_client_code(win, grid_layout, client_code):
 
 def select_first_result(win, grid_layout):
     """
-    After Find has filtered results to one row, sends DOWN arrow to select
-    the row then ENTER to confirm and populate the Code/Name fields.
+    Selects the first (and only, after filtering) result row.
 
-    Confirmed behavior: coordinate double-click is unreliable on this
-    custom-drawn grid. DOWN + ENTER works reliably once filtered to one result.
+    Strategy: click the delivery_date coordinate (306, 257) which sits behind
+    the popup. The popup intercepts this as a click on the results grid row,
+    selecting it. Then send ENTER to confirm and populate Code/Name fields.
+
+    Coordinate double-click on the grid itself is unreliable (custom-drawn
+    control). DOWN+ENTER unreliable (focus not on grid after Find).
+    This approach confirmed working 2026-07-20.
     """
-    popup = _get_popup(win)
     try:
-        popup.set_focus()
-        time.sleep(0.2)
-        popup.type_keys("{DOWN}{ENTER}")
+        mouse.click(button="left", coords=_RESULT_ROW_CLICK_COORD)
+        time.sleep(0.3)
+        popup = _get_popup(win)
+        popup.type_keys("{ENTER}")
         time.sleep(0.5)
     except Exception as e:
-        raise ItemPickerError(f"Could not select first result via DOWN+ENTER: {e}")
+        raise ItemPickerError(f"Could not select first result: {e}")
 
 
 def pick_item(win, grid_layout, row_number, client_code):
