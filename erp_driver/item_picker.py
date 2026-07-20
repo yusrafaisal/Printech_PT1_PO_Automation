@@ -36,7 +36,8 @@ FILTER_DROPDOWN_COORD = (263, 900)
 # Coordinate that falls behind the popup over the delivery_date field.
 # Clicking here is intercepted by the popup as a click on the results grid row.
 # From grid_layout.json date_fields.delivery_date, confirmed 2026-07-20.
-_RESULT_ROW_CLICK_COORD = (537, 530)
+# Updated Y from 530 -> 274 to match screenshot measurement (middle of popup).
+_RESULT_ROW_CLICK_COORD = (537, 274)
 
 
 def _get_popup(win, timeout=3.0):
@@ -124,10 +125,7 @@ def select_first_result(win, grid_layout):
     This approach confirmed working 2026-07-20.
     """
     try:
-        mouse.click(button="left", coords=_RESULT_ROW_CLICK_COORD)
-        time.sleep(0.3)
-        popup = _get_popup(win)
-        popup.type_keys("{ENTER}")
+        mouse.double_click(button="left", coords=_RESULT_ROW_CLICK_COORD)
         time.sleep(0.5)
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")
