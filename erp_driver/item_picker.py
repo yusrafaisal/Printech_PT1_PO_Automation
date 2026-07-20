@@ -110,27 +110,21 @@ def search_by_client_code(win, grid_layout, client_code):
     except Exception as e:
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
-
 def select_first_result(win, grid_layout):
     """
-    Selects the first (and only, after filtering) result row.
-
-    Strategy: click _RESULT_ROW_CLICK_COORD to focus the results grid on the
-    first row, then send ENTER to confirm and populate Code/Name fields.
-
-    DOWN+ENTER alone is unreliable because focus stays on the search box after
-    Find. The coordinate click shifts focus to the grid, then ENTER confirms.
+    Clicks the first result row to select/focus it, then sends ENTER to the
+    main window to confirm. Sending ENTER to the popup itself is unreliable
+    because the popup may be mid-close by the time the key is dispatched.
     """
     try:
-        # Click to focus the first result row in the grid
+        # Focus the first result row
         mouse.click(button="left", coords=_RESULT_ROW_CLICK_COORD)
-        time.sleep(0.3)
-        # Popup must still be visible; send ENTER to confirm selection
-        popup = _get_popup(win)
-        popup.type_keys("{ENTER}")
-        time.sleep(0.5)
-    except ItemPickerError:
-        raise
+        time.sleep(0.5)  # let the row highlight/select visually
+
+        # Send ENTER to main window — safer than targeting the closing popup
+        win.type_keys("{ENTER}")
+        time.sleep(1.0)  # wait for popup to fully close and grid to populate
+
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")
 
