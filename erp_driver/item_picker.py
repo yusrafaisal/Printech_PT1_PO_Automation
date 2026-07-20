@@ -11,7 +11,8 @@ Confirmed behavior:
   - First-letter selection works on filter dropdown: C = Client_Code.
   - Search box (auto_id=7) accepts set_edit_text() fine.
   - Find button located by title "Find", control_type Pane.
-  - Results grid NOT addressable -- double-click fixed coordinate (first row).
+  - Results grid NOT addressable -- after Find filters to one result,
+    send DOWN arrow to select the row then ENTER to confirm.
   - Old MDI apps leave stale hidden child windows -- _get_popup() checks
     .is_visible() to avoid ghost popups.
 """
@@ -103,30 +104,22 @@ def search_by_client_code(win, grid_layout, client_code):
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
 
-def select_first_result(popup, grid_layout):
+def select_first_result(win, grid_layout):
     """
-    Double-clicks the first result row using absolute screen coordinates.
-    Confirmed: Enter does NOT select, only double-click works.
-    Coordinates in grid_layout["item_picker_popup"]["first_result_row_offset"].
-    Must be measured at current RDP resolution with measure_mouse.py.
-    """
-    offset = grid_layout["item_picker_popup"]["first_result_row_offset"]
-    if offset["x"] is None or offset["y"] is None:
-        raise ItemPickerError(
-            "first_result_row_offset not yet measured -- hover over first "
-            "result row with measure_mouse.py after a Find, update grid_layout.json"
-        )
+    After Find has filtered results to one row, sends DOWN arrow to select
+    the row then ENTER to confirm and populate the Code/Name fields.
 
+    Confirmed behavior: coordinate double-click is unreliable on this
+    custom-drawn grid. DOWN + ENTER works reliably once filtered to one result.
+    """
+    popup = _get_popup(win)
     try:
         popup.set_focus()
         time.sleep(0.2)
-        mouse.double_click(button="left", coords=(offset["x"], offset["y"]))
+        popup.type_keys("{DOWN}{ENTER}")
         time.sleep(0.5)
     except Exception as e:
-        raise ItemPickerError(
-            f"Could not double-click first result row at "
-            f"({offset['x']},{offset['y']}): {e}"
-        )
+        raise ItemPickerError(f"Could not select first result via DOWN+ENTER: {e}")
 
 
 def pick_item(win, grid_layout, row_number, client_code):
@@ -136,5 +129,4 @@ def pick_item(win, grid_layout, row_number, client_code):
     """
     open_item_picker(win, grid_layout, row_number)
     search_by_client_code(win, grid_layout, client_code)
-    popup = _get_popup(win)
-    select_first_result(popup, grid_layout)
+    select_first_result(win, grid_layout)
