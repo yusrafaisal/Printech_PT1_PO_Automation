@@ -37,9 +37,9 @@
     "search_box_auto_id": "7",
     "find_button_title": "Find",
     "first_result_row_offset": {
-      "_comment": "NEEDS RE-MEASURING at 1280x720. Hover over first result row after a Find with measure_mouse.py.",
-      "x": null,
-      "y": null
+      "_comment": "Measured 2026-07-20 at 1280x720 RDP session on TEST SERVER using measure_mouse.py.",
+      "x": 537,
+      "y": 202
     }
   }
 }

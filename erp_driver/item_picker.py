@@ -28,7 +28,7 @@ POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 
 # Absolute coordinate of the filter dropdown ("Item" box, bottom-left of popup)
 # Measured 2026-07-20 at 1280x720 RDP resolution
-FILTER_DROPDOWN_COORD = (233, 594)
+FILTER_DROPDOWN_COORD = (263, 900)
 
 
 def _get_popup(win, timeout=3.0):
