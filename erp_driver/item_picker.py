@@ -36,7 +36,7 @@ FILTER_DROPDOWN_COORD = (263, 900)
 # Coordinate that falls behind the popup over the delivery_date field.
 # Clicking here is intercepted by the popup as a click on the results grid row.
 # From grid_layout.json date_fields.delivery_date, confirmed 2026-07-20.
-_RESULT_ROW_CLICK_COORD = (306, 257)
+_RESULT_ROW_CLICK_COORD = (537, 530)
 
 
 def _get_popup(win, timeout=3.0):
