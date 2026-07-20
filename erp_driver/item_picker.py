@@ -7,9 +7,12 @@ Information grid.
 Confirmed behavior:
   - Popup is nested INSIDE the main PT-1_Sales window, not a separate
     top-level window (found via popup_dump.txt).
-  - Filter dropdown (auto_id=5) options: ItemCode, Item, Client_Code.
-    dropdown.select() fails with COM error on this custom control -- use
-    click_input() + type_keys() instead.
+  - Filter dropdown (auto_id=5) options: ItemCode, Item, Client_Code,
+    FileNo, Item_Unit, CustomerCode, UnActive.
+    Selecting by first letter works when dropdown has focus:
+      click dropdown -> type "C" -> Enter -> selects Client_Code.
+    Must use filter_dropdown.type_keys() not popup.type_keys() so
+    keystrokes go to the dropdown, not the search box.
   - Search box (auto_id=7) accepts set_edit_text() fine.
   - Find button located by title "Find", control_type Pane.
   - Results grid NOT addressable -- double-click fixed coordinate (first row).
@@ -60,30 +63,34 @@ def open_item_picker(win, grid_layout, row_number):
 
 def search_by_client_code(win, grid_layout, client_code):
     """
-    Re-fetches the popup fresh, sets filter dropdown to Client_Code via
-    click_input + type_keys (dropdown.select() fails with COM error on this
-    custom control), types the client code, clicks Find.
+    Re-fetches the popup fresh, sets filter to Client_Code by:
+      1. Clicking the filter dropdown to give it focus
+      2. Sending "C" + Enter via filter_dropdown.type_keys() (not popup,
+         so keystroke goes to dropdown not search box)
+      3. Clicking search box and setting client_code value
+      4. Clicking Find
     """
     popup = _get_popup(win)
     popup_config = grid_layout["item_picker_popup"]
 
     try:
-        # --- Filter dropdown: click to open, type option, Enter to select ---
+        # --- Filter dropdown: click for focus, type C + Enter ---
         filter_dropdown = popup.child_window(
             auto_id=popup_config["filter_dropdown_auto_id"], control_type="ComboBox"
         )
         filter_dropdown.click_input()
         time.sleep(0.4)
-        popup.type_keys("Client_Code", with_spaces=True)
+        filter_dropdown.type_keys("C")   # C = Client_Code (first letter match)
         time.sleep(0.2)
-        popup.type_keys("{ENTER}")
+        filter_dropdown.type_keys("{ENTER}")
         time.sleep(0.3)
 
-        # --- Search box: type client code ---
+        # --- Search box: click to focus, then set value ---
         search_box = popup.child_window(
             auto_id=popup_config["search_box_auto_id"], control_type="Edit"
         )
-        search_box.set_focus()
+        search_box.click_input()
+        time.sleep(0.2)
         search_box.set_edit_text(client_code)
         time.sleep(0.2)
 
@@ -92,7 +99,7 @@ def search_by_client_code(win, grid_layout, client_code):
             title=popup_config["find_button_title"], control_type="Pane"
         )
         find_btn.click_input()
-        time.sleep(0.8)  # give ERP time to filter results
+        time.sleep(0.8)
 
     except Exception as e:
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
@@ -131,5 +138,5 @@ def pick_item(win, grid_layout, row_number, client_code):
     """
     open_item_picker(win, grid_layout, row_number)
     search_by_client_code(win, grid_layout, client_code)
-    popup = _get_popup(win)  # re-fetch after search, before double-click
+    popup = _get_popup(win)
     select_first_result(popup, grid_layout)
