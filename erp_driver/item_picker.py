@@ -36,7 +36,7 @@ FILTER_DROPDOWN_COORD = (263, 900)
 # The results grid is a custom-drawn control not addressable via UIA.
 # Clicking here focuses the grid/row, then ENTER confirms selection.
 # Measured 2026-07-20 at 1280x720 RDP resolution.
-RESULT_ROW_CLICK_COORD = (537, 290)
+_RESULT_ROW_CLICK_COORD = (537, 290)
 
 
 def _get_popup(win, timeout=3.0):
