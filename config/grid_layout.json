@@ -1,7 +1,7 @@
 {
   "_comment": "All coordinates measured at 1280x720 RDP session resolution on TEST SERVER (PTP-ERP-DBX-Test), window MAXIMIZED. Re-measure if RDP resolution or server changes.",
   "item_information_grid": {
-    "row1_reference_point": {"x": 111, "y": 530},
+    "row1_reference_point": {"x": 111, "y": 535},
     "row_height_px": 15,
     "columns_offset_from_code": {
       "Code": 0,
