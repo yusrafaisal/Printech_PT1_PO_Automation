@@ -10,19 +10,20 @@ Strategy:
   - ALL subsequent navigation is Tab-driven. No coordinates for any other
     cell, any other row.
 
-Confirmed Tab sequence per row:
-  Code -> [Name auto-filled, Tab skips it] -> Rate Applied
-       -> Quantity Kgs -> Meters -> Quantity (Pcs) -> Rate -> [next row Code]
+Confirmed Tab sequence per row (2026-07-21):
+  Code -> Tab -> Name (auto-fills, ~0.3s)
+       -> Tab -> Rate Applied (ERP takes ~4s to land focus)
+       -> F2 to activate -> type letter -> Tab
+       -> Quantity Kgs -> F2 -> type -> Tab -> Tab (2 tabs to move to Rate)
+       -> Meters -> Tab -> Tab
+       -> Quantity (Pcs) -> F2 -> type -> Tab (save) -> Tab (move to Rate)
+       -> Rate -> F2 -> type -> Tab -> [next row Code]
 
-Rate Applied: type first letter (P/K/M) + Enter to select, then Tab out.
-After Rate in row N, Tab automatically moves to Code of row N+1 -- so
-rows 2, 3, ... need zero clicks, just item_picker + fill_item_row again.
-
-NOTE ON COORDINATES:
-  All coordinates are measured at the ACTUAL RDP session resolution in use
-  (currently 1280x720 RDP client). DO NOT apply any scaling -- pywinauto.mouse
-  uses the same coordinate space as the RDP session. Re-measure if RDP
-  resolution changes.
+NOTE:
+  - ENTER shifts to next cell in this grid -- use TAB only.
+  - F2 activates cell for editing (required for dropdown + quantity + rate).
+  - Quantity cells need 2 Tabs: first saves value, second moves to next cell.
+  - row1_reference_point y=535 confirmed correct 2026-07-21.
 """
 
 import time
@@ -83,18 +84,20 @@ def fill_item_row(win, grid_layout, row_number, rate_applied_option, unit_column
             f"Unknown unit_column '{unit_column}' -- must be one of {column_order}"
         )
 
-    # After item picker selects item, cursor is on Code cell (item filled).
-    # Tab once to move toward Rate Applied.
-    # ERP takes 3-4 seconds after Tab to finish moving focus to Rate Applied.
-    _tab(win, 1)
-    time.sleep(3.5)  # wait for ERP to fully land focus on Rate Applied
+    # Tab sequence: Code -> Name (auto-fills) -> Rate Applied (ERP slow ~4s)
+    _tab(win, 1)        # Code -> Name
+    time.sleep(0.3)     # let Name auto-fill
+    _tab(win, 1)        # Name -> Rate Applied
+    time.sleep(4.0)     # wait for ERP to land focus on Rate Applied
 
-    # --- Rate Applied ---
+    # --- Rate Applied: F2 to activate dropdown, type letter, Tab to move on ---
     try:
+        win.type_keys("{F2}")
+        time.sleep(0.3)
         win.type_keys(letter_map[rate_applied_option])
-        win.type_keys("{ENTER}")
         time.sleep(0.2)
-        _tab(win, 1)  # move to Quantity Kgs
+        _tab(win, 1)    # move to Quantity Kgs
+        time.sleep(0.5)
     except Exception as e:
         raise GridFillError(f"Rate Applied failed row {row_number}: {e}")
 
@@ -103,18 +106,27 @@ def fill_item_row(win, grid_layout, row_number, rate_applied_option, unit_column
     for i, col in enumerate(column_order):
         if i == target_idx:
             try:
+                win.type_keys("{F2}")
+                time.sleep(0.2)
                 win.type_keys("^a")
                 win.type_keys(str(quantity_value))
-                _tab(win, 1)
+                _tab(win, 1)    # first Tab -- saves value, stays on cell
+                time.sleep(0.5)
+                _tab(win, 1)    # second Tab -- moves to Rate
+                time.sleep(1.0)
             except Exception as e:
                 raise GridFillError(f"Quantity fill failed row {row_number} col '{col}': {e}")
         else:
             _tab(win, 1)  # skip this column
 
-    # --- Rate ---
+    # --- Rate: F2 to activate, select all, type value, Tab to next row ---
     try:
+        win.type_keys("{F2}")
+        time.sleep(0.2)
         win.type_keys("^a")
         win.type_keys(str(rate_value))
-        _tab(win, 1)  # moves cursor to Code cell of next row
+        _tab(win, 1)    # first Tab after Rate
+        time.sleep(0.5)
+        _tab(win, 1)    # second Tab -- triggers Amount auto-calculation
     except Exception as e:
         raise GridFillError(f"Rate fill failed row {row_number}: {e}")

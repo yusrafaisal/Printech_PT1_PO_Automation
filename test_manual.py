@@ -15,11 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from erp_driver import window_control, field_filler, grid_filler, item_picker
 
-
-def pause(msg):
-    input(f"\n>>> {msg}\n>>> Press Enter to continue (or Ctrl+C to stop)...")
-
-
 with open("config/erp_field_map.json") as f:
     field_map = json.load(f)
 
@@ -42,7 +37,6 @@ try:
     print("Window maximized.")
 except window_control.ERPWindowError as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause("Check: PT-1_Sales window maximized?")
 
 # ── STEP 3: Clear + New ──────────────────────────────────────────────────────
 print("\n=== STEP 3: Clear + New ===")
@@ -51,7 +45,6 @@ try:
     print("Clear + New clicked.")
 except Exception as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause("Check: OC No. auto-generated? Form otherwise empty?")
 
 # ── STEP 4: Fill top section ─────────────────────────────────────────────────
 print("\n=== STEP 4: Fill top-section fields ===")
@@ -69,22 +62,10 @@ try:
     print("Top fields filled.")
 except field_filler.FieldFillError as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause(
-    "Check on screen:\n"
-    "  OC Category = Registered\n"
-    "  OC Type = Approved\n"
-    "  Station Code = 11  (+name 'PT1 - Dispatch')\n"
-    "  Customer Code = 010200030047  (+name 'COCA'COLA (KARACHI)')\n"
-    "  Customer P.O.# = TEST4500813090\n"
-    "  Delivery Date = 10/05/2026\n"
-    "  Customer PO Date = 02/04/2026\n"
-    "All correct?"
-)
 
 # ── STEP 5: Item row 1 ───────────────────────────────────────────────────────
 print("\n=== STEP 5: Fill item row 1 ===")
 
-# 5a+5b: open picker, search, select — all in one flow, no intermediate pause
 test_client_code = "410-005-755"
 print(f"Step 5a-b: Opening item picker and selecting '{test_client_code}'...")
 try:
@@ -92,10 +73,8 @@ try:
     print("Item selected.")
 except item_picker.ItemPickerError as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause("Check: Code + Name populated in row 1?")
 
-# 5c: fill remaining row fields
-print("\nStep 5c: Filling Rate Applied, Quantity, Rate for row 1...")
+print("Step 5c: Filling Rate Applied, Quantity, Rate for row 1...")
 try:
     grid_filler.fill_item_row(
         win,
@@ -109,13 +88,6 @@ try:
     print("Row 1 filled.")
 except grid_filler.GridFillError as e:
     print(f"FAILED: {e}"); sys.exit(1)
-pause(
-    "Check row 1:\n"
-    "  Rate Applied = Pcs\n"
-    "  Quantity (Pcs) = 3000000\n"
-    "  Rate = 0.70227\n"
-    "All correct?"
-)
 
 print("\n=== ALL STEPS COMPLETED ===")
 print("DO NOT click Save -- this was test data. Click Clear or close without saving.")
