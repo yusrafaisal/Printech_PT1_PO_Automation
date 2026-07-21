@@ -14,6 +14,7 @@ oc_type, parser, etc.) is merged in from customers.json.
 """
 
 import os
+import re
 import json
 
 
@@ -48,11 +49,12 @@ def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json"):
             continue
 
         # Parse "Customer Name - Customer Code" from folder name
-        if ' - ' not in customer_folder:
+        # Split on hyphen with any surrounding whitespace
+        parts = re.split(r'\s*-\s*', customer_folder, maxsplit=1)
+        if len(parts) != 2:
             print(f"  [SKIP] Unrecognised folder name (expected 'Name - Code'): {customer_folder}")
             continue
 
-        parts = customer_folder.split(' - ', 1)
         customer_name = parts[0].strip()
         customer_code_from_folder = parts[1].strip()
 
