@@ -84,8 +84,10 @@ def fill_item_row(win, grid_layout, row_number, rate_applied_option, unit_column
         )
 
     # After item picker selects item, cursor is on Code cell (item filled).
-    # Tab once -> Rate Applied
+    # Tab once to move toward Rate Applied.
+    # ERP takes 3-4 seconds after Tab to finish moving focus to Rate Applied.
     _tab(win, 1)
+    time.sleep(3.5)  # wait for ERP to fully land focus on Rate Applied
 
     # --- Rate Applied ---
     try:
