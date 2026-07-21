@@ -1,0 +1,18 @@
+{
+  "COCA COLA MULTAN": {
+    "customer_code": "010200030159",
+    "station_code": "11",
+    "oc_type": "Approved",
+    "rate_applied_option": "Pcs",
+    "unit_column": "Quantity (Pcs)",
+    "parser": "cocacola"
+  },
+  "COCA COLA KARACHI": {
+    "customer_code": "010200030047",
+    "station_code": "11",
+    "oc_type": "Approved",
+    "rate_applied_option": "Pcs",
+    "unit_column": "Quantity (Pcs)",
+    "parser": "cocacola"
+  }
+}
