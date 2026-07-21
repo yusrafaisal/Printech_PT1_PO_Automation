@@ -43,7 +43,7 @@ def enforce_known_window_state(win):
     """
     try:
         win.maximize()
-        time.sleep(0.3)  # let the UI settle
+        time.sleep(0.3)
     except Exception as e:
         raise ERPWindowError(f"Could not maximize window: {e}")
 
@@ -58,11 +58,8 @@ def start_new_order(win, field_map):
 
     clear_btn = win.child_window(title=buttons["clear"], control_type="Pane")
     clear_btn.click_input()
-    time.sleep(0.5)
+    time.sleep(0.3)
 
     new_btn = win.child_window(title=buttons["new"], control_type="Pane")
     new_btn.click_input()
-    time.sleep(1.5)
-
-    # Caller should verify OC No. field is now populated before proceeding --
-    # see verification.py once written.
+    time.sleep(0.8)

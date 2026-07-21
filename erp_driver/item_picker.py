@@ -8,14 +8,14 @@ Confirmed behavior (2026-07-21):
   - Popup is top-level window.
   - Filter dropdown default is "Item" -- click twice + C + Enter = Client_Code.
   - Search box reachable via UIA auto_id=7 (confirmed working).
-  - Results filter automatically as you type -- no Find button click needed.
-  - Selection: click result row coord (537, 290) for OS focus, then
-    keybd_event ENTER.
+  - Results filter automatically as you type -- no Find button needed.
+  - Selection: double_click result row coord (537, 290).
 """
 
 import time
 import win32api
 import win32con
+import ctypes
 from pywinauto import mouse
 
 
@@ -25,7 +25,6 @@ class ItemPickerError(Exception):
 
 POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
 
-# Confirmed via win32 EnumChildWindows 2026-07-21
 FILTER_DROPDOWN_COORD = (263, 900)
 RESULT_ROW_COORD      = (537, 290)
 
@@ -50,8 +49,7 @@ def open_item_picker(win, grid_layout, row_number):
     """Clicks the Code cell for the given row, waits for popup to appear."""
     from erp_driver.grid_filler import _focus_code_row1
     _focus_code_row1(win, grid_layout)
-    time.sleep(0.5)
-    return _get_popup(win)
+    return _get_popup(win)  # no extra sleep -- _focus_code_row1 already waits 0.8s
 
 
 def search_by_client_code(win, grid_layout, client_code):
@@ -65,35 +63,31 @@ def search_by_client_code(win, grid_layout, client_code):
     try:
         # --- Filter dropdown: two clicks to open, C + Enter = Client_Code ---
         mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
-        time.sleep(0.4)
-        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
-        time.sleep(0.4)
-        popup.type_keys("C")
         time.sleep(0.2)
+        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
+        time.sleep(0.2)
+        popup.type_keys("C")
+        time.sleep(0.1)
         popup.type_keys("{ENTER}")
-        time.sleep(0.3)
+        time.sleep(0.2)
 
         # --- Search box: UIA lookup (confirmed working) ---
         search_box = popup.child_window(
             auto_id=popup_config["search_box_auto_id"], control_type="Edit"
         )
         search_box.click_input()
-        time.sleep(0.2)
+        time.sleep(0.1)
         search_box.set_edit_text(client_code)
-        time.sleep(0.8)  # wait for auto-filter to complete
+        time.sleep(0.5)  # wait for auto-filter to complete
 
     except Exception as e:
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
 
-import win32con
-import win32api
-import ctypes
-
 def select_first_result(win, grid_layout):
     try:
         mouse.double_click(button="left", coords=RESULT_ROW_COORD)
-        time.sleep(1.5)
+        time.sleep(1.0)
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")
 
