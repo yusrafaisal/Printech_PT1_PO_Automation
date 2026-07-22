@@ -103,7 +103,7 @@ def fill_schedule_date_row1(win, quantity_pcs):
         win.type_keys("^c")
         time.sleep(0.3)
         quantity_kgs = _read_clipboard()
-        win.type_keys("{ESCAPE}")  # exit edit mode without changing value
+        win.type_keys("{ESC}")  # exit edit mode without changing value
         time.sleep(0.3)
         if not quantity_kgs:
             raise GridFillError("Clipboard empty after reading Quantity Kgs cell.")
