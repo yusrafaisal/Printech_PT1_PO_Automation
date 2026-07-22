@@ -42,8 +42,8 @@ class GridFillError(Exception):
 
 
 # Coordinates confirmed 2026-07-22 at 1280x720 RDP, maximized
-QUANTITY_KGS_CELL_COORD   = (574, 364)   # item grid row 1, Quantity Kgs cell
-SCHEDULE_QUANTITY_COORD   = (736, 238)   # Schedule Date box row 1, Quantity field
+QUANTITY_KGS_CELL_COORD   = (900, 535)   # item grid row 1, Quantity Kgs cell
+SCHEDULE_QUANTITY_COORD   = (1100, 250)   # Schedule Date box row 1, Quantity field
 
 
 def _focus_code_row1(win, grid_layout):
@@ -96,11 +96,15 @@ def fill_schedule_date_row1(win, quantity_pcs):
     try:
         # --- Read Quantity Kgs from item grid ---
         mouse.click(button="left", coords=QUANTITY_KGS_CELL_COORD)
+        time.sleep(0.5)
+        win.type_keys("{F2}")   # enter edit mode
         time.sleep(0.3)
         win.type_keys("^a")
         win.type_keys("^c")
-        time.sleep(0.2)
+        time.sleep(0.3)
         quantity_kgs = _read_clipboard()
+        win.type_keys("{ESCAPE}")  # exit edit mode without changing value
+        time.sleep(0.3)
         if not quantity_kgs:
             raise GridFillError("Clipboard empty after reading Quantity Kgs cell.")
 
