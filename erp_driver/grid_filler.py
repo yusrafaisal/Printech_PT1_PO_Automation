@@ -20,8 +20,8 @@ Confirmed Tab sequence per row (2026-07-21):
        -> Rate -> F2 -> type -> Tab -> Tab -> Amount auto-calculates
 
 Schedule Date box (top right, confirmed 2026-07-22):
-  - Quantity Kgs cell in item grid row 1: coordinate (574, 364) -- read via Ctrl+C
-  - Schedule Date Quantity field row 1:   coordinate (736, 238)
+  - Quantity Kgs cell in item grid row 1: coordinate (900, 535) -- read via Ctrl+C
+  - Schedule Date Quantity field row 1:   coordinate (1100, 300) -- F2 to activate, paste Kgs value, Tab, Tab
   - Schedule Date auto-fills -- do not touch it
   - Quantity field: F2 -> type kgs_value -> Tab -> Tab -> F2 -> type pcs_value -> Tab
 
@@ -43,7 +43,7 @@ class GridFillError(Exception):
 
 # Coordinates confirmed 2026-07-22 at 1280x720 RDP, maximized
 QUANTITY_KGS_CELL_COORD   = (900, 535)   # item grid row 1, Quantity Kgs cell
-SCHEDULE_QUANTITY_COORD   = (1100, 250)   # Schedule Date box row 1, Quantity field
+SCHEDULE_QUANTITY_COORD   = (1100, 300)  # Schedule Date box row 1, Quantity field
 
 
 def _focus_code_row1(win, grid_layout):
