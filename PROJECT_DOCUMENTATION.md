@@ -1,6 +1,6 @@
 # PT-1 Sales Order Automation — Project Documentation
 
-**Last updated:** 2026-07-21
+**Last updated:** 2026-07-22
 **Owner:** Yusra Faisal, AI Engineer, Printech Packages (Pvt.) Ltd.
 **Purpose:** complete handoff context for continuing this project in a new conversation or with a different AI assistant.
 
@@ -13,10 +13,9 @@ Printech Packages receives Purchase Orders (POs) from customers as PDFs. Every d
 **Goal:** build an automation tool that:
 1. Watches folders (organized by customer and Registered/Unregistered tax status) for dropped PDF POs
 2. Parses each PDF (customer-specific parsing logic)
-3. Maps PDF data to ERP-required fields and internal item codes
-4. Automatically fills a new Order Confirmation in the ERP
-5. **Stops before saving** — a human reviews and manually clicks Save
-6. Is run by a non-technical person via a simple GUI "Run" button
+3. Automatically fills a new Order Confirmation in the ERP
+4. **Stops before saving** — a human reviews and manually clicks Save
+5. Is run by a non-technical person via a simple GUI "Run" button
 
 **Scope right now:** end-to-end for **Coca-Cola Beverages Pakistan Ltd. only** as proof of concept.
 
@@ -38,49 +37,48 @@ The ERP has **no exposed database or API** — automation must drive the actual 
 - **Test server**: reached via RDP at 1280x720 resolution. Group Policy blocks MSI/EXE installers.
   - **Python**: portable/embeddable 3.11.9 at `C:\PyPortable\`
   - **Git**: MinGit (zip-based) at `C:\MinGit\`
+  - **pdfplumber**: installed via `C:\PyPortable\python.exe -m pip install pdfplumber`
 - **Repo**: private GitHub (`yusrafaisal/Printech_PT1_PO_Automation`)
-- **Item master**: `item_master/item_master.xlsx` — excluded from git, must be placed manually
 
 ---
 
 ## 4. Architecture
 
 ```
-Layer 1: Ingestion    — finds PDFs in customer folders
-Layer 2: Parsing      — PDF → structured data (customer-specific)
-Layer 3: Mapping      — structured data → ERP-ready values (item lookup, rate rules)
-Layer 4: ERP Driver   — ERP-ready values → typed into screen
-Layer 5: Orchestrator — coordinates everything, checkpointing, error handling
+Layer 1: Ingestion    — finds PDFs in customer folders (ingest.py)
+Layer 2: Parsing      — PDF → structured data (parsers/cocacola.py)
+Layer 3: Mapping      — NOT YET NEEDED (client_code from PDF goes directly to ERP picker)
+Layer 4: ERP Driver   — structured data → typed into screen (erp_driver/)
+Layer 5: Orchestrator — coordinates everything (orchestrator.py)
 ```
 
-**Scalability:** adding customer #2 requires only a new folder + customers.json entry + new parser file. Layers 1, 3, 4, 5 never change.
+**Scalability:** adding a new customer requires only a new folder + `customers.json` entry + new parser file. All other layers stay unchanged.
 
 ### Folder structure
 
 ```
 PT1_PO_Automation/
 ├── config/
-│   ├── erp_field_map.json       ✅ DONE
-│   ├── grid_layout.json          ✅ DONE (coordinates confirmed 2026-07-21)
-│   └── customers.json            ⏳ NOT STARTED
-├── item_master/
-│   └── item_master.xlsx          ⏳ must be placed manually (excluded from git)
+│   ├── erp_field_map.json              ✅ DONE
+│   ├── grid_layout.json                ✅ DONE (coordinates confirmed 2026-07-21)
+│   └── customers.json                  ✅ DONE
 ├── parsers/
-│   ├── base_parser.py            ⏳ NOT STARTED
-│   └── cocacola.py               🔜 NEXT — see Section 9
-├── mapping/
-│   └── item_lookup.py            ⏳ NOT STARTED
+│   ├── __init__.py                     ✅ DONE
+│   └── cocacola.py                     ✅ DONE, verified against real PDF
 ├── erp_driver/
-│   ├── __init__.py               ✅ DONE
-│   ├── window_control.py         ✅ DONE
-│   ├── field_filler.py           ✅ DONE
-│   ├── grid_filler.py            ✅ DONE, fully verified 2026-07-21
-│   └── item_picker.py            ✅ DONE, fully verified 2026-07-21
+│   ├── __init__.py                     ✅ DONE
+│   ├── window_control.py               ✅ DONE
+│   ├── field_filler.py                 ✅ DONE
+│   ├── grid_filler.py                  ✅ DONE, fully verified 2026-07-21
+│   └── item_picker.py                  ✅ DONE, fully verified 2026-07-21
 ├── PO_Inbox/
-│   └── COCA COLA MULTAN - 010200030159/
+│   └── COCA COLA   MULTAN) - 010200030159/
 │       └── Registered/
-│           └── 4500813090.pdf    (sample PO, used for testing)
-├── test_manual.py                ✅ DONE — runs full flow with no pauses
+│           └── Done/                   (processed PDFs moved here automatically)
+│           └── Failed/                 (failed PDFs moved here automatically)
+├── ingest.py                           ✅ DONE
+├── orchestrator.py                     ✅ DONE, end-to-end verified 2026-07-22
+├── test_manual.py                      ✅ DONE (kept for debugging ERP driver only)
 └── PROJECT_DOCUMENTATION.md
 ```
 
@@ -88,14 +86,16 @@ PT1_PO_Automation/
 ```
 PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>.pdf
 ```
-Customer name and code are parsed directly from the folder name (split on ` - `).
-Tax status (Registered/Unregistered) is inferred from the subfolder name.
+- Customer name and code parsed from folder name by splitting on ` - ` (with spaces)
+- `ingest.py` uses `re.split(r'\s*-\s*', ...)` so spacing around hyphen is flexible
+- Tax status inferred from subfolder name (`Registered` or `Unregistered`)
+- Processed PDFs automatically moved to `Done/` or `Failed/` subfolders
 
 ---
 
-## 5. What is fully working (as of 2026-07-21)
+## 5. What is fully working (as of 2026-07-22)
 
-All of Layer 4 (ERP Driver) is complete and verified end-to-end on the test server:
+### Layer 4: ERP Driver — fully complete and verified
 
 | Step | What happens | Status |
 |------|-------------|--------|
@@ -110,130 +110,136 @@ All of Layer 4 (ERP Driver) is complete and verified end-to-end on the test serv
 | Fill Quantity | F2, type value, Tab x2 | ✅ |
 | Fill Rate | F2, type value, Tab x2 (triggers Amount auto-calc) | ✅ |
 
-**`test_manual.py` runs completely unattended in one shot** — no pauses, no manual input required.
+### Layer 2: Parser — complete for Coca-Cola
+
+| Field | Source | Status |
+|-------|--------|--------|
+| po_number | `Purch. Order: XXXXXXXXXX` in header | ✅ |
+| po_date | `Date: DD.MM.YYYY` in header → DD/MM/YYYY | ✅ |
+| client_code | Material column per line item | ✅ |
+| description | Description column | ✅ |
+| quantity_value | Qty column, comma=thousands separator | ✅ |
+| delivery_date | DlvDate column → DD/MM/YYYY | ✅ |
+| rate_value | Price column ÷ Unit Qty (702.27 ÷ 1000 = 0.70227) | ✅ |
+
+### Layer 1: Ingestion — complete
+- Scans `PO_Inbox` recursively
+- Parses customer name + code from folder name
+- Looks up customer config from `customers.json`
+- Returns list of order dicts ready for processing
+
+### Layer 5: Orchestrator — complete
+- End-to-end flow: scan → parse → ERP fill → move PDF
+- Pauses after each item row for human review
+- Stops before Save (human clicks Save manually)
+- Failed PDFs moved to `Failed/`, successful to `Done/`
+- Run with: `C:\PyPortable\python.exe orchestrator.py`
 
 ---
 
 ## 6. Key implementation details and gotchas
 
 ### Item picker popup
-- Popup is a **top-level window** (`ThunderRT6FormDC`), not a UIA child of the main window
+- Popup is a **top-level window** (`ThunderRT6FormDC`), NOT a UIA child of the main window
 - Its interior controls are **NOT exposed via UIA** (`popup.children()` returns nothing)
-- Filter dropdown and search box found via `win32gui.EnumChildWindows` by class name
-- Filter dropdown clicked via coordinate `(263, 900)` — confirmed working despite y=900 appearing off-screen (dropdown opens upward)
+- Filter dropdown clicked via coordinate `(263, 900)` — confirmed working despite y=900 appearing off-screen (dropdown opens upward into visible area)
 - Search box reached via UIA `auto_id=7` + `set_edit_text()` — confirmed working
 - Results grid is `ThunderRT6UserControlDC` — custom-drawn, not addressable via UIA
-- Selection via `mouse.double_click(537, 290)` — works because `row1_reference_point y=535` ensures the Code cell is properly active when popup opens (y=530 was wrong — 5px too high, popup closed without writing to grid)
+- Selection via `mouse.double_click(537, 290)`
+- **Critical**: `row1_reference_point y=535` — y=530 was 5px too high, caused popup to close without writing code to grid. This was the hardest bug to find.
 
 ### Grid tab sequence (confirmed 2026-07-21)
 ```
 Code cell click → popup opens → item selected → Code filled
 → Tab → Name (auto-fills, wait 0.3s)
 → Tab → Rate Applied (ERP takes ~4s to land focus here)
-→ F2 + letter + Tab → Quantity Kgs
-→ [skip or fill] → Meters → [skip or fill] → Quantity (Pcs)
-→ F2 + value + Tab (save) + Tab (move) → Rate
+→ F2 + letter + Tab
+→ Quantity Kgs → [skip] → Meters → [skip] → Quantity (Pcs)
+→ F2 + value + Tab (save) + Tab (move to Rate)
 → F2 + value + Tab + Tab → Amount auto-calculates
 ```
 
-### RDP input behavior
-- `pywinauto.mouse` clicks work reliably for all coordinate-based clicks
-- `pywinauto.type_keys` works for popup keyboard input
-- `win32api.mouse_event` / `PostMessage` / `SendInput` are **unreliable in RDP** — avoid
-- `win32gui.EnumChildWindows` works fine for inspection
-- `mouse.double_click` works for result row selection
+### RDP input behavior — what works and what doesn't
+- `pywinauto.mouse.click/double_click` ✅ works
+- `pywinauto.type_keys` ✅ works
+- `win32api.mouse_event` / `PostMessage` / `SendInput` ❌ unreliable in RDP — avoid
+- `win32gui.EnumChildWindows` ✅ works for inspection
 
 ### Coordinates (1280x720, test server, maximized)
-- `row1_reference_point`: `(111, 535)` — **y=535 is critical**, y=530 breaks item writeback
+- `row1_reference_point`: `(111, 535)` — y=535 is critical
 - `FILTER_DROPDOWN_COORD`: `(263, 900)` — confirmed working
 - `RESULT_ROW_COORD`: `(537, 290)` — first result row after filtering
 
----
+### Number format in Coca-Cola PDFs
+- Quantity: comma = thousands separator → `"3,000,000"` → `3000000`
+- Price: comma = decimal separator → `"702,27"` → `702.27`
+- Unit qty: period = thousands separator → `"1.000"` → `1000`
+- Rate = Price ÷ Unit Qty → `702.27 ÷ 1000 = 0.70227`
 
-## 7. Coca-Cola PO structure (for parser)
-
-**Sample PO:** #4500813090, dated 02.04.2026
-**Folder path:** `PO_Inbox/COCA COLA MULTAN - 010200030159/Registered/4500813090.pdf`
-
-**Fields to extract from PDF:**
-
-| ERP Field | Where in PDF | Notes |
-|-----------|-------------|-------|
-| customer_po_number | PO number on header | e.g. `4500813090` |
-| customer_po_date | PO date on header | e.g. `02.04.2026` → reformat to `DD/MM/YYYY` |
-| delivery_date | Delivery date per line item | e.g. `10.05.2026` → reformat |
-| client_code | Material number per line item | e.g. `410-005-755` |
-| quantity_value | Quantity per line item | e.g. `3,000,000` → strip commas |
-| rate_value | Price per line item | e.g. `702.27` → divide by 1000 (price is per 1000 units) |
-| rate_applied_option | Always `"Pcs"` for Coca-Cola | hardcoded per customer config |
-| unit_column | Always `"Quantity (Pcs)"` for Coca-Cola | hardcoded per customer config |
-
-**Fields derived from folder path (not PDF):**
-
-| ERP Field | Source |
-|-----------|--------|
-| customer_code | Folder name after ` - ` → e.g. `010200030159` |
-| oc_category | Subfolder name → `"Registered"` or `"Unregistered"` |
-| station_code | From `customers.json` → e.g. `"11"` |
-| oc_type | From `customers.json` → e.g. `"Approved"` |
-
-**PDF characteristics:**
-- Clean extractable text (not scanned/image) — pdfplumber or PyMuPDF work fine
-- Multi-page possible (sample was "Page 1/4") — parser must handle item tables spanning pages
-- Recommended library: `pdfplumber` (already available or easy to install)
+### customers.json key matching
+- Key must match **exactly** the customer name portion of the folder name (left of ` - `)
+- `ingest.py` splits on `re.split(r'\s*-\s*', folder_name, maxsplit=1)` so spacing around hyphen is flexible
+- Current key: `"COCA COLA   MULTAN)"` matching folder `COCA COLA   MULTAN) - 010200030159`
 
 ---
 
-## 8. customers.json (to be created)
+## 7. customers.json schema
 
 ```json
 {
-  "COCA COLA MULTAN": {
+  "COCA COLA   MULTAN)": {
     "customer_code": "010200030159",
     "station_code": "11",
     "oc_type": "Approved",
     "rate_applied_option": "Pcs",
     "unit_column": "Quantity (Pcs)",
-    "rate_divisor": 1000,
     "parser": "cocacola"
   }
 }
 ```
 
-Key is the customer name part of the folder name (before ` - `).
+`parser` value must match filename in `parsers/` without `.py` extension.
 
 ---
 
-## 9. Immediate next steps (in priority order)
+## 8. Next steps (in priority order)
 
-1. **Upload `4500813090.pdf`** — share the actual Coca-Cola PO PDF so the parser can be written against the real format
-2. **Write `parsers/cocacola.py`** — extract PO#, dates, line items from PDF using pdfplumber
-3. **Write `config/customers.json`** — customer config (station code, rate rules, parser name)
-4. **Write `mapping/item_lookup.py`** — match client_code from PDF to ERP item code via item_master.xlsx
-5. **Write `parsers/base_parser.py`** — abstract base class all parsers inherit from
-6. **Wire up Layer 1 (ingestion)** — scan PO_Inbox folders, parse customer/tax status from path
-7. **Build orchestrator** — state machine: ingest → parse → map → fill ERP → move PDF to Done/Needs_Attention
-8. **Build GUI** — PyInstaller exe, Run button, queue panel, activity log
-9. **Re-measure coordinates on production server** before go-live
+1. **Test orchestrator end-to-end with a real PO** — run `orchestrator.py` with a real Coca-Cola PDF, verify all fields fill correctly, human clicks Save, confirm OC is saved in ERP
+
+2. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Need to verify whether real multi-item POs have all items on page 1 or span pages. If pages, update `cocacola.py` to iterate `pdf.pages`
+
+3. **Handle rows 2+ in ERP grid** — `grid_filler.py` currently only handles row 1 (coordinate click). Rows 2+ are reached via Tab after the previous row's Rate field. Need to verify the Tab flow correctly lands on the Code cell of row 2 and that `item_picker.pick_item` works for row 2 without a coordinate click
+
+4. **Build GUI** — simple Tkinter or PySimpleGUI window with:
+   - "Run" button → calls `orchestrator.run()`
+   - Queue panel showing pending PDFs
+   - Activity log (live output)
+   - Packaged as PyInstaller exe so non-technical staff can run it
+
+5. **Re-measure coordinates on production server** — all coordinates are test-server-only at 1280x720. Before go-live, re-run `measure_mouse.py` on the production server and update `grid_layout.json`
+
+6. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `orchestrator.process_order()`
+
+7. **Add more customers** — each new customer needs: folder in `PO_Inbox/`, entry in `customers.json`, parser file in `parsers/`
 
 ---
 
-## 10. Useful reference commands (test server)
+## 9. Useful reference commands (test server)
 
 ```powershell
 cd C:\Users\erp_support\Desktop\PT1_PO_Automation
 
-# Run full automation flow
+# Run full automation (main entry point)
+C:\PyPortable\python.exe orchestrator.py
+
+# Test ERP driver only (no PDF parsing)
 C:\PyPortable\python.exe test_manual.py
 
-# Measure a screen coordinate (hover mouse 5sec over target)
+# Test parser only
+C:\PyPortable\python.exe parsers\cocacola.py PO_Inbox\...\4500813090.pdf
+
+# Measure a screen coordinate
 C:\PyPortable\python.exe measure_mouse.py
-
-# List all open window titles
-C:\PyPortable\python.exe list_windows.py
-
-# Dump control tree of a window
-C:\PyPortable\python.exe inspect_erp.py
 
 # Git
 C:\MinGit\cmd\git.exe pull
@@ -242,10 +248,11 @@ C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
 
 ---
 
-## 11. Deferred / open questions
+## 10. Deferred / open questions
 
-- **Production server re-measurement**: all coordinates are test-server-only
-- **Deployment model**: must run inside an interactive desktop session (not background service) — how it gets triggered daily is undesigned
-- **GUI**: no code written yet — PyInstaller exe, Run button, queue panel, activity log
-- **Multi-page PDF handling**: parser must handle item tables spanning pages
-- **Other customers**: architecture supports them cheaply once Coca-Cola works
+- **Production server**: coordinates not yet measured, deployment not designed
+- **Multi-page PDFs**: parser reads page 1 only — needs verification with real multi-item POs
+- **Row 2+ ERP filling**: Tab flow after row 1 Rate field needs live verification
+- **GUI**: not yet built
+- **Auto-save**: deferred until flow is trusted
+- **Other customers**: architecture ready, just needs folder + JSON entry + parser file

@@ -111,6 +111,11 @@ def process_order(win, field_map, grid_layout, order, items):
             rate_value=item["rate_value"],
         )
 
+        # Fill Schedule Date box (row 1 only -- reads Kgs from item grid)
+        if row_number == 1:
+            print("  Filling Schedule Date box row 1...")
+            grid_filler.fill_schedule_date_row1(win, item["quantity_value"])
+
         print(f"  Row {row_number} filled.")
 
         # Pause after each row for human review
