@@ -71,16 +71,22 @@ def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json"):
                   f"folder='{customer_code_from_folder}' config='{config['customer_code']}' -- using config")
 
         # Scan Registered / Unregistered subfolders
+        # Accept any capitalisation/hyphen variation
+        TAX_FOLDER_MAP = {
+            "registered":   "Registered",
+            "unregistered": "Un-Registered",
+            "un-registered": "Un-Registered",
+            "un_registered": "Un-Registered",
+        }
         for tax_folder in sorted(os.listdir(customer_path)):
             tax_path = os.path.join(customer_path, tax_folder)
             if not os.path.isdir(tax_path):
                 continue
 
-            if tax_folder not in ("Registered", "Unregistered"):
+            oc_category = TAX_FOLDER_MAP.get(tax_folder.lower())
+            if not oc_category:
                 print(f"  [SKIP] Unknown tax subfolder: {tax_folder}")
                 continue
-
-            oc_category = tax_folder  # "Registered" or "Unregistered"
 
             # Find all PDFs in this folder
             for filename in sorted(os.listdir(tax_path)):
