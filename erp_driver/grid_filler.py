@@ -101,9 +101,13 @@ def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
             quantity_kgs = _read_clipboard()
             win.type_keys("{ESC}")
             time.sleep(0.3)
-            if quantity_kgs:
-                break
-            print(f"  Clipboard empty on attempt {attempt + 1}, retrying...")
+            # Validate it's actually a number before accepting
+            try:
+                float(quantity_kgs.replace(',', ''))
+                break  # valid number, exit retry loop
+            except (ValueError, AttributeError):
+                quantity_kgs = ""  # garbage in clipboard, retry
+            print(f"  Clipboard invalid on attempt {attempt + 1}, retrying...")
             time.sleep(0.5)
         if not quantity_kgs:
             raise GridFillError("Clipboard empty after 3 attempts reading Quantity Kgs cell.")
