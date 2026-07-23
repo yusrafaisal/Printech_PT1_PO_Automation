@@ -1,7 +1,7 @@
 {
   "_comment": "Coordinates for OFFICIAL server (PVT Sales), 1280x720 RDP, maximized. Measured 2026-07-23 -- may need tuning by trial and error.",
   "item_information_grid": {
-    "row1_reference_point": {"x": 108, "y": 379},
+    "row1_reference_point": {"x": 111, "y": 530},
     "row_height_px": 15,
     "columns_offset_from_code": {
       "Code": 0,
@@ -31,23 +31,23 @@
     "oc_category": {"x": 500, "y": 200},
     "oc_type":     {"x": 496, "y": 144}
   },
-  "safe_focus": {"x": 337, "y": 184},
+  "safe_focus": {"x": 190, "y": 205},
   "item_picker_popup": {
     "_comment": "Measured 2026-07-23 -- may need tuning.",
-    "filter_dropdown_coord": [254, 592],
+    "filter_dropdown_coord": [263, 900],
     "search_box_coord":      [645, 593],
     "find_button_coord":     [258, 665],
-    "results_grid_coord":    [468, 201],
+    "results_grid_coord":    [537, 290],
     "filter_dropdown_auto_id": "5",
     "search_box_auto_id": "7",
     "find_button_title": "Find",
     "first_result_row_offset": {
-      "x": 468,
-      "y": 201
+      "x": 537,
+      "y": 290
     }
   },
   "schedule_date_box": {
-    "quantity_kgs_cell":      {"x": 577, "y": 381},
-    "schedule_quantity_row1": {"x": 772, "y": 222}
+    "quantity_kgs_cell":      {"x": 900, "y": 530},
+    "schedule_quantity_row1": {"x": 1100, "y": 300}
   }
 }

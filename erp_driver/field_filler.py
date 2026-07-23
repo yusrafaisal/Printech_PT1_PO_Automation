@@ -185,3 +185,8 @@ def fill_top_section(win, field_map, grid_layout, order_data):
     for key in ["delivery_date", "customer_po_date"]:
         if key in order_data:
             fill_date_field(win, key, order_data[key])
+
+    # Reset focus after date fields -- the trailing TAB in fill_date_field
+    # leaves focus on Remarks (one more TAB would enter the grid). Clicking
+    # safe_focus neutralizes this before item_picker calls _focus_code_row1.
+    _safe_focus(win, grid_layout)
