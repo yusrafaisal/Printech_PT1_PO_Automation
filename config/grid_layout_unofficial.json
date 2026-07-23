@@ -34,7 +34,7 @@
   "safe_focus": {"x": 190, "y": 205},
   "item_picker_popup": {
     "_comment": "Confirmed via win32 EnumChildWindows 2026-07-21.",
-    "filter_dropdown_coord": [382, 633],
+    "filter_dropdown_coord": [263, 900],
     "search_box_coord":      [645, 593],
     "find_button_coord":     [258, 665],
     "results_grid_coord":    [537, 290],
