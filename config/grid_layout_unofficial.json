@@ -47,7 +47,7 @@
     }
   },
   "schedule_date_box": {
-    "quantity_kgs_cell":      {"x": 900, "y": 535},
+    "quantity_kgs_cell":      {"x": 900, "y": 537},
     "schedule_quantity_row1": {"x": 1100, "y": 300}
   }
 }
