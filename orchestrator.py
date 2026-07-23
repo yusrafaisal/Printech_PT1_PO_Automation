@@ -30,7 +30,10 @@ from erp_driver import window_control, field_filler, grid_filler, item_picker
 
 INBOX_DIR      = "PO_Inbox"
 CONFIG_PATH    = "config/customers.json"
-FIELD_MAP_PATH = "config/erp_field_map.json"
+FIELD_MAP_PATHS = {
+    "unofficial": "config/erp_field_map.json",
+    "official":   "config/erp_field_map_official.json",
+}
 
 GRID_LAYOUT_PATHS = {
     "unofficial": "config/grid_layout_unofficial.json",
@@ -115,7 +118,8 @@ def process_order(win, field_map, grid_layout, order, items):
 
 
 def run(server):
-    with open(FIELD_MAP_PATH) as f:
+    field_map_path = FIELD_MAP_PATHS[server]
+    with open(field_map_path) as f:
         field_map = json.load(f)
 
     grid_layout_path = GRID_LAYOUT_PATHS[server]

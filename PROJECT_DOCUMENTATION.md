@@ -1,6 +1,6 @@
 # PT-1 Sales Order Automation — Project Documentation
 
-**Last updated:** 2026-07-22
+**Last updated:** 2026-07-23
 **Owner:** Yusra Faisal, AI Engineer, Printech Packages (Pvt.) Ltd.
 **Purpose:** complete handoff context for continuing this project in a new conversation or with a different AI assistant.
 
@@ -25,9 +25,13 @@ Printech Packages receives Purchase Orders (POs) from customers as PDFs. Every d
 
 The ERP has **no exposed database or API** — automation must drive the actual on-screen GUI via Windows UI Automation (pywinauto), running **on the same server** inside the same interactive RDP session where PT-1_Sales is open.
 
-**Two servers:**
-- **Test server**: `PTP-ERP-DBX-Test`, Windows Server 2016, IP `192.168.40.28` — all development here
-- **Production ERP server**: not yet touched — all coordinates must be re-measured before go-live
+**Two ERP servers (by invoice registration status):**
+- **Unofficial server**: handles **Unregistered** invoices. This is where all development happened (`PTP-ERP-DBX-Test`, Windows Server 2016, IP `192.168.40.28`). Fully working end-to-end as of 2026-07-22.
+- **Official server**: handles **Registered** invoices. New GUI window, almost identical layout to the unofficial server but with different control `auto_id`s (confirmed at least for Station Code). Work just starting as of 2026-07-23 — see §8.
+
+`orchestrator.py` now takes a `--server` flag (`--server official` / `--server unofficial`) to target the right ERP instance and (once built) the right field map.
+
+**Production go-live note:** coordinates/auto_ids for whichever server(s) go to production still need final re-verification before go-live.
 
 ---
 
@@ -59,8 +63,9 @@ Layer 5: Orchestrator — coordinates everything (orchestrator.py)
 ```
 PT1_PO_Automation/
 ├── config/
-│   ├── erp_field_map.json              ✅ DONE
-│   ├── grid_layout.json                ✅ DONE (coordinates confirmed 2026-07-21)
+│   ├── erp_field_map.json              ✅ DONE (unofficial server — verified 2026-07-21)
+│   │                                    ⏳ TODO: separate map needed for official server (auto_ids differ)
+│   ├── grid_layout.json                ✅ DONE (coordinates confirmed 2026-07-21, unofficial server only)
 │   └── customers.json                  ✅ DONE
 ├── parsers/
 │   ├── __init__.py                     ✅ DONE
@@ -69,7 +74,7 @@ PT1_PO_Automation/
 │   ├── __init__.py                     ✅ DONE
 │   ├── window_control.py               ✅ DONE
 │   ├── field_filler.py                 ✅ DONE
-│   ├── grid_filler.py                  ✅ DONE, fully verified 2026-07-21
+│   ├── grid_filler.py                  ✅ DONE, fully verified 2026-07-21; patched 2026-07-23 (clipboard validation, see §6)
 │   └── item_picker.py                  ✅ DONE, fully verified 2026-07-21
 ├── PO_Inbox/
 │   └── COCA COLA   MULTAN) - 010200030159/
@@ -93,7 +98,7 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 
 ---
 
-## 5. What is fully working (as of 2026-07-22)
+## 5. What is fully working (as of 2026-07-22, unofficial server)
 
 ### Layer 4: ERP Driver — fully complete and verified
 
@@ -176,6 +181,32 @@ Code cell click → popup opens → item selected → Code filled
 - Unit qty: period = thousands separator → `"1.000"` → `1000`
 - Rate = Price ÷ Unit Qty → `702.27 ÷ 1000 = 0.70227`
 
+### Clipboard-read validation for quantity_kgs (fixed 2026-07-23)
+- Symptom: intermittent pywinauto error `Unknown code: inbox_dir` when `grid_filler.py` called `win.type_keys(quantity_kgs)`
+- Root cause: `quantity_kgs` is read via clipboard (Ctrl+C); if focus was on the wrong control, the clipboard held garbage (e.g. an internal string like `inbox_dir`) instead of the number, and that garbage got typed straight into the ERP
+- Fix applied in `grid_filler.py`: after reading the clipboard, validate it parses as a float before using it; if it doesn't, treat as empty and retry (up to 3x) instead of typing garbage
+- Status: ✅ patched and pulled to server 2026-07-23, not yet re-tested against a live run that previously triggered it
+
+### Official server: control auto_ids differ from unofficial server (open, 2026-07-23)
+- Running `orchestrator.py --server official` on a real order reached "Fill top section" but failed:
+  `ERP ERROR: Could not fill 'station_code' (auto_id=35): (-2146233079, None, (None, None, None, 0, None))`
+- The GUI is visually almost identical, but `auto_id=35` (Station Code's id on the unofficial server) does not resolve on the official server — after failing to fill Station Code, focus fell through to the next Tab stop instead of erroring out visibly
+- **auto_id values are not guaranteed to match between the two ERP installations** — Customer Code and Customer PO# are also suspect and need to be re-checked, not just Station Code
+- Next diagnostic step (not yet run): with the official server ERP window open, enumerate its Edit controls via pywinauto to read back the real auto_ids:
+  ```powershell
+  C:\PyPortable\python.exe -c "
+  from pywinauto import Application
+  app = Application(backend='uia').connect(title_re='.*PVT Sales.*')
+  win = app.top_window()
+  for ctrl in win.descendants(control_type='Edit'):
+      try:
+          print(f'auto_id={ctrl.automation_id()!r:10} title={ctrl.window_text()!r:20} rect={ctrl.rectangle()}')
+      except:
+          pass
+  "
+  ```
+- Once the output is captured, map the correct auto_ids for Station Code, Customer Code, and Customer PO# and create an official-server variant of `erp_field_map.json`
+
 ### customers.json key matching
 - Key must match **exactly** the customer name portion of the folder name (left of ` - `)
 - `ingest.py` splits on `re.split(r'\s*-\s*', folder_name, maxsplit=1)` so spacing around hyphen is flexible
@@ -204,23 +235,31 @@ Code cell click → popup opens → item selected → Code filled
 
 ## 8. Next steps (in priority order)
 
-1. **Test orchestrator end-to-end with a real PO** — run `orchestrator.py` with a real Coca-Cola PDF, verify all fields fill correctly, human clicks Save, confirm OC is saved in ERP
+**Currently on: setting up the official server (Registered invoices).** Unofficial server (Unregistered) is done end-to-end. Immediate blocker is the `station_code` auto_id mismatch on the official server (§6).
 
-2. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Need to verify whether real multi-item POs have all items on page 1 or span pages. If pages, update `cocacola.py` to iterate `pdf.pages`
+1. **[IN PROGRESS] Get official-server control auto_ids** — run the pywinauto Edit-control enumeration script in §6 on the official server, paste the output back, identify correct auto_ids for Station Code, Customer Code, and Customer PO#
 
-3. **Handle rows 2+ in ERP grid** — `grid_filler.py` currently only handles row 1 (coordinate click). Rows 2+ are reached via Tab after the previous row's Rate field. Need to verify the Tab flow correctly lands on the Code cell of row 2 and that `item_picker.pick_item` works for row 2 without a coordinate click
+2. **Create official-server field map** — once auto_ids are known, add an official-server variant of `erp_field_map.json` (e.g. `erp_field_map_official.json`) and wire it up via the `--server` flag so `orchestrator.py --server official` uses the right map
 
-4. **Build GUI** — simple Tkinter or PySimpleGUI window with:
+3. **Re-measure coordinates for the official server** — grid/item-picker coordinates (`row1_reference_point`, `FILTER_DROPDOWN_COORD`, `RESULT_ROW_COORD`) are unofficial-server-only; confirm whether the official server's GUI is pixel-identical or needs its own `grid_layout.json` entry
+
+4. **Re-run orchestrator against official server** — once field map + coordinates are fixed, retest `orchestrator.py --server official` end-to-end on a real Registered-invoice PO
+
+5. **Re-test the clipboard validation fix** — confirm the `quantity_kgs` retry logic (§6) actually resolves the intermittent `Unknown code: inbox_dir` error on a live run
+
+6. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Need to verify whether real multi-item POs have all items on page 1 or span pages. If pages, update `cocacola.py` to iterate `pdf.pages`
+
+7. **Handle rows 2+ in ERP grid** — `grid_filler.py` currently only handles row 1 (coordinate click). Rows 2+ are reached via Tab after the previous row's Rate field. Need to verify the Tab flow correctly lands on the Code cell of row 2 and that `item_picker.pick_item` works for row 2 without a coordinate click
+
+8. **Build GUI** — simple Tkinter or PySimpleGUI window with:
    - "Run" button → calls `orchestrator.run()`
    - Queue panel showing pending PDFs
    - Activity log (live output)
    - Packaged as PyInstaller exe so non-technical staff can run it
 
-5. **Re-measure coordinates on production server** — all coordinates are test-server-only at 1280x720. Before go-live, re-run `measure_mouse.py` on the production server and update `grid_layout.json`
+9. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `orchestrator.process_order()`
 
-6. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `orchestrator.process_order()`
-
-7. **Add more customers** — each new customer needs: folder in `PO_Inbox/`, entry in `customers.json`, parser file in `parsers/`
+10. **Add more customers** — each new customer needs: folder in `PO_Inbox/`, entry in `customers.json`, parser file in `parsers/`
 
 ---
 
@@ -250,7 +289,9 @@ C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
 
 ## 10. Deferred / open questions
 
-- **Production server**: coordinates not yet measured, deployment not designed
+- **Official server field map**: auto_ids for Station Code (confirmed wrong), Customer Code, Customer PO# not yet re-mapped — active blocker, see §6/§8
+- **Official server coordinates**: not yet confirmed identical to unofficial server's `grid_layout.json`
+- **Clipboard validation fix**: patched but not yet re-verified on a live run
 - **Multi-page PDFs**: parser reads page 1 only — needs verification with real multi-item POs
 - **Row 2+ ERP filling**: Tab flow after row 1 Rate field needs live verification
 - **GUI**: not yet built

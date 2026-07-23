@@ -1,0 +1,30 @@
+{
+  "_comment": "auto_id values mapped from official server (192.168.40.28, Registered invoices) on 2026-07-23 via pywinauto Edit-control enumeration. All IDs are +1 vs unofficial server. Re-verify if PT-1_Sales is ever updated.",
+  "editable_fields": {
+    "station_code": "36",
+    "customer_code": "34",
+    "client_code": "31",
+    "customer_po_number": "24",
+    "remarks": "37",
+    "pvt_so_number": "23"
+  },
+  "readonly_display_fields": {
+    "_comment": "These auto-fill themselves once the corresponding editable field is set. Never write to these directly.",
+    "client_code_name_display": "32",
+    "customer_code_name_display": "33",
+    "station_code_name_display": "35"
+  },
+  "date_fields": {
+    "_comment": "These are Pane controls, not Edit boxes. Click + type directly (confirmed working), not standard set_edit_text.",
+    "delivery_date": "date_picker_1",
+    "customer_po_date": "date_picker_2"
+  },
+  "buttons": {
+    "_comment": "Side panel action buttons, found as Pane controls with matching titles.",
+    "clear": "Clear",
+    "new": "New",
+    "save": "Save",
+    "edit": "Edit",
+    "trash": "Trash"
+  }
+}
