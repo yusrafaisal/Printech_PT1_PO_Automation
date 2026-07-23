@@ -28,8 +28,8 @@
   },
   "oc_dropdowns": {
     "_comment": "Measured 2026-07-23 at 1280x720 -- may need tuning.",
-    "oc_category": {"x": 347, "y": 139},
-    "oc_type":     {"x": 498, "y": 140}
+    "oc_category": {"x": 500, "y": 200},
+    "oc_type":     {"x": 496, "y": 144}
   },
   "safe_focus": {"x": 337, "y": 184},
   "item_picker_popup": {
