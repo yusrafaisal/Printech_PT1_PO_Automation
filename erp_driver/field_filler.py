@@ -193,4 +193,7 @@ def fill_top_section(win, field_map, grid_layout, order_data, server="unofficial
     # Reset focus after date fields -- the trailing TAB in fill_date_field
     # leaves focus on Remarks (one more TAB would enter the grid). Clicking
     # safe_focus neutralizes this before item_picker calls _focus_code_row1.
-    _safe_focus(win, grid_layout)
+    # On official server this click lands on a different area and causes issues
+    # so it is skipped there.
+    if server == "unofficial":
+        _safe_focus(win, grid_layout)
