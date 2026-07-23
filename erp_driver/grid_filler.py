@@ -20,8 +20,7 @@ Confirmed Tab sequence per row (2026-07-21):
        -> Rate -> F2 -> type -> Tab -> Tab -> Amount auto-calculates
 
 Schedule Date box (top right, confirmed 2026-07-22):
-  - Quantity Kgs cell in item grid row 1: coordinate (900, 535) -- read via Ctrl+C
-  - Schedule Date Quantity field row 1:   coordinate (1100, 300)
+  - Coordinates read from grid_layout["schedule_date_box"] -- differs per server.
   - Schedule Date auto-fills -- do not touch it
   - Quantity field: F2 -> type kgs_value -> Tab -> Tab -> F2 -> type pcs_value -> Tab
 
@@ -29,7 +28,7 @@ NOTE:
   - ENTER shifts to next cell in this grid -- use TAB only.
   - F2 activates cell for editing (required for dropdown + quantity + rate).
   - Quantity cells need 2 Tabs: first saves value, second moves to next cell.
-  - row1_reference_point y=535 confirmed correct 2026-07-21.
+  - row1_reference_point y=535 (unofficial) / y=379 (official) -- confirmed per server.
 """
 
 import time
@@ -39,11 +38,6 @@ from pywinauto import mouse
 
 class GridFillError(Exception):
     pass
-
-
-# Coordinates confirmed 2026-07-22 at 1280x720 RDP, maximized
-QUANTITY_KGS_CELL_COORD   = (900, 535)   # item grid row 1, Quantity Kgs cell
-SCHEDULE_QUANTITY_COORD   = (1100, 300)  # Schedule Date box row 1, Quantity field
 
 
 def _focus_code_row1(win, grid_layout):
@@ -81,32 +75,31 @@ def _read_clipboard():
     return data.strip()
 
 
-def fill_schedule_date_row1(win, quantity_pcs):
+def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
     """
     Fills the Schedule Date box row 1 after item grid row 1 is complete.
-
-    Sequence:
-      1. Click Quantity Kgs cell in item grid row 1 → Ctrl+A, Ctrl+C to read value
-      2. Click Schedule Date Quantity field → F2 → paste kgs value → Tab → Tab
-      3. F2 → type quantity_pcs → Tab
+    Coordinates read from grid_layout["schedule_date_box"].
 
     Args:
         quantity_pcs : int/float from parser (e.g. 3000000)
     """
+    sdb = grid_layout["schedule_date_box"]
+    qty_kgs_coord = (sdb["quantity_kgs_cell"]["x"], sdb["quantity_kgs_cell"]["y"])
+    sched_qty_coord = (sdb["schedule_quantity_row1"]["x"], sdb["schedule_quantity_row1"]["y"])
     try:
         # --- Read Quantity Kgs from item grid (retry up to 3 times) ---
         quantity_kgs = ""
         for attempt in range(3):
-            mouse.click(button="left", coords=QUANTITY_KGS_CELL_COORD)
+            mouse.click(button="left", coords=qty_kgs_coord)
             time.sleep(0.5)
-            win.type_keys("{F2}")   # enter edit mode
-            time.sleep(0.5)         # wait for edit mode to activate
+            win.type_keys("{F2}")
+            time.sleep(0.5)
             win.type_keys("^a")
             time.sleep(0.2)
             win.type_keys("^c")
-            time.sleep(0.5)         # wait for clipboard to be written
+            time.sleep(0.5)
             quantity_kgs = _read_clipboard()
-            win.type_keys("{ESC}")  # exit edit mode without changing value
+            win.type_keys("{ESC}")
             time.sleep(0.3)
             if quantity_kgs:
                 break
@@ -116,7 +109,7 @@ def fill_schedule_date_row1(win, quantity_pcs):
             raise GridFillError("Clipboard empty after 3 attempts reading Quantity Kgs cell.")
 
         # --- Fill Schedule Date Quantity field ---
-        mouse.click(button="left", coords=SCHEDULE_QUANTITY_COORD)
+        mouse.click(button="left", coords=sched_qty_coord)
         time.sleep(0.3)
         win.type_keys("{F2}")
         time.sleep(0.2)

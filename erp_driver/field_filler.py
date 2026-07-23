@@ -2,19 +2,18 @@
 field_filler.py
 Layer 4 (ERP Driver) - fills the top-section fields of the Order Confirmation
 screen using auto_id mapping plus coordinate-based clicks for controls
-invisible to UIA (OC dropdowns) and UIA-based clicks for date panes.
+invisible to UIA (OC dropdowns).
 
 Confirmed behaviors (2026-07-19):
   - Station Code + Customer Code need TAB after filling for name to populate.
   - Delivery Date (found_index=1) and Customer PO Date (found_index=2):
-    located via UIA title_re pattern.
+    located via UIA title_re pattern -- no coordinates needed.
   - OC Category: dropdown closes after each UP keypress, so Registered needs
     two separate click+UP sequences. Un-Registered needs one click+UP.
   - OC Type: coordinate click + first letter (A=Approved, C=Cancel,
     H=Hold, M=Material Order) -- first-letter selection confirmed working.
-  - After Clear + New, focus may land on Print button -- close any stray
-    Print dialog and establish safe focus before sending keypresses.
-  All coordinates measured at 1280x720 RDP session resolution.
+  - safe_focus coordinate read from grid_layout["safe_focus"] -- differs
+    per server.
 """
 
 import time
@@ -25,25 +24,20 @@ class FieldFillError(Exception):
     pass
 
 
-def _safe_focus(win):
-    """
-    Clicks a safe neutral area to move focus away from the Print button
-    which gets focus after Clear + New.
-    """
+def _safe_focus(win, grid_layout):
+    """Clicks a safe neutral area to move focus away from the Print button."""
     try:
+        coords = grid_layout["safe_focus"]
         win.set_focus()
         time.sleep(0.3)
-        mouse.click(button="left", coords=(190, 205))
+        mouse.click(button="left", coords=(coords["x"], coords["y"]))
         time.sleep(0.4)
     except Exception:
         pass
 
 
 def _close_print_dialog_if_open(win):
-    """
-    After Clear + New, a stray keypress can trigger the Print dialog.
-    Detect and close it via the Exit button before proceeding.
-    """
+    """Detect and close stray Print dialog that appears after Clear + New."""
     try:
         print_dialog = win.child_window(title="Printing Options...", control_type="Window")
         if print_dialog.exists() and print_dialog.is_visible():
@@ -56,11 +50,7 @@ def _close_print_dialog_if_open(win):
 
 
 def fill_editable_field(win, field_map, field_name, value, tab_after=False):
-    """
-    Fills a single Edit field by auto_id.
-    tab_after=True sends TAB after filling -- required for station_code and
-    customer_code so the ERP resolves the adjacent name display field.
-    """
+    """Fills a single Edit field by auto_id."""
     if field_name not in field_map["editable_fields"]:
         raise FieldFillError(f"Unknown field '{field_name}' -- not in erp_field_map.json")
 
@@ -114,19 +104,11 @@ def fill_date_field(win, field_name, date_str):
 
 def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     """
-    Fills OC Category and OC Type dropdowns.
-
-    OC Category: dropdown closes after each UP keypress.
-      Registered    = click+UP, then click+UP again (two separate sequences)
-      Un-Registered = click+UP once
-
-    OC Type supports first-letter selection:
-      A=Approved, C=Cancel, H=Hold, M=Material Order
+    Fills OC Category and OC Type dropdowns using coordinates from grid_layout.
     """
     _close_print_dialog_if_open(win)
-    _safe_focus(win)
+    _safe_focus(win, grid_layout)
 
-    # --- OC Category ---
     if oc_category not in ("Registered", "Un-Registered"):
         raise FieldFillError(
             f"Unknown oc_category '{oc_category}' -- must be 'Registered' or 'Un-Registered'"
@@ -135,20 +117,17 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     coords = grid_layout["oc_dropdowns"]["oc_category"]
     try:
         if oc_category == "Registered":
-            # First click+UP: empty -> Un-Registered (dropdown closes)
             win.set_focus()
             time.sleep(0.3)
             mouse.click(button="left", coords=(coords["x"], coords["y"]))
             time.sleep(0.5)
             win.type_keys("{UP}")
             time.sleep(0.5)
-            # Second click+UP: Un-Registered -> Registered (dropdown closes)
             mouse.click(button="left", coords=(coords["x"], coords["y"]))
             time.sleep(0.5)
             win.type_keys("{UP}")
             time.sleep(0.5)
         else:  # Un-Registered
-            # One click+UP: empty -> Un-Registered (dropdown closes)
             win.set_focus()
             time.sleep(0.3)
             mouse.click(button="left", coords=(coords["x"], coords["y"]))
@@ -158,7 +137,6 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
     except Exception as e:
         raise FieldFillError(f"Could not fill OC Category: {e}")
 
-    # --- OC Type (first-letter selection) ---
     oc_type_letters = {
         "Approved":       "A",
         "Cancel":         "C",
@@ -186,19 +164,8 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
 
 def fill_top_section(win, field_map, grid_layout, order_data):
     """
-    Fills every top-section field from order_data dict, e.g.:
-    {
-        "oc_category":        "Registered",
-        "oc_type":            "Approved",
-        "station_code":       "11",
-        "customer_code":      "010200030047",
-        "customer_po_number": "4500813090",
-        "delivery_date":      "10/05/2026",    # DD/MM/YYYY
-        "customer_po_date":   "02/04/2026"     # DD/MM/YYYY
-    }
-    Raises FieldFillError on first failure.
+    Fills every top-section field from order_data dict.
     """
-    # OC Category + OC Type
     if "oc_category" in order_data:
         fill_oc_dropdowns(
             win, grid_layout,
@@ -206,18 +173,15 @@ def fill_top_section(win, field_map, grid_layout, order_data):
             order_data.get("oc_type", "Approved")
         )
 
-    # Station Code + Customer Code (Tab after each for name resolution)
     for key in ["station_code", "customer_code"]:
         if key in order_data:
             fill_editable_field(win, field_map, key, order_data[key], tab_after=True)
 
-    # Customer PO# (no Tab needed)
     if "customer_po_number" in order_data:
         fill_editable_field(
             win, field_map, "customer_po_number", order_data["customer_po_number"]
         )
 
-    # Dates (UIA-based, no coordinates needed)
     for key in ["delivery_date", "customer_po_date"]:
         if key in order_data:
             fill_date_field(win, key, order_data[key])

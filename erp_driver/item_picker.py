@@ -9,7 +9,8 @@ Confirmed behavior (2026-07-21):
   - Filter dropdown default is "Item" -- click twice + C + Enter = Client_Code.
   - Search box reachable via UIA auto_id=7 (confirmed working).
   - Results filter automatically as you type -- no Find button needed.
-  - Selection: double_click result row coord (537, 290).
+  - Selection: double_click result row coord from grid_layout.
+  - All coords read from grid_layout["item_picker_popup"] -- differs per server.
 """
 
 import time
@@ -24,9 +25,6 @@ class ItemPickerError(Exception):
 
 
 POPUP_TITLE_PATTERN = r".*Quick Searching Window.*"
-
-FILTER_DROPDOWN_COORD = (263, 900)
-RESULT_ROW_COORD      = (537, 290)
 
 
 def _get_popup(win, timeout=3.0):
@@ -49,7 +47,7 @@ def open_item_picker(win, grid_layout, row_number):
     """Clicks the Code cell for the given row, waits for popup to appear."""
     from erp_driver.grid_filler import _focus_code_row1
     _focus_code_row1(win, grid_layout)
-    return _get_popup(win)  # no extra sleep -- _focus_code_row1 already waits 0.8s
+    return _get_popup(win)
 
 
 def search_by_client_code(win, grid_layout, client_code):
@@ -59,12 +57,13 @@ def search_by_client_code(win, grid_layout, client_code):
     """
     popup = _get_popup(win)
     popup_config = grid_layout["item_picker_popup"]
+    filter_coord = tuple(popup_config["filter_dropdown_coord"])
 
     try:
         # --- Filter dropdown: two clicks to open, C + Enter = Client_Code ---
-        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
+        mouse.click(button="left", coords=filter_coord)
         time.sleep(0.2)
-        mouse.click(button="left", coords=FILTER_DROPDOWN_COORD)
+        mouse.click(button="left", coords=filter_coord)
         time.sleep(0.2)
         popup.type_keys("C")
         time.sleep(0.1)
@@ -78,15 +77,17 @@ def search_by_client_code(win, grid_layout, client_code):
         search_box.click_input()
         time.sleep(0.1)
         search_box.set_edit_text(client_code)
-        time.sleep(0.5)  # wait for auto-filter to complete
+        time.sleep(0.5)
 
     except Exception as e:
         raise ItemPickerError(f"Search for client_code '{client_code}' failed: {e}")
 
 
 def select_first_result(win, grid_layout):
+    """Double-clicks the first result row to select it."""
     try:
-        mouse.double_click(button="left", coords=RESULT_ROW_COORD)
+        result_coord = tuple(grid_layout["item_picker_popup"]["results_grid_coord"])
+        mouse.double_click(button="left", coords=result_coord)
         time.sleep(1.0)
     except Exception as e:
         raise ItemPickerError(f"Could not select first result: {e}")

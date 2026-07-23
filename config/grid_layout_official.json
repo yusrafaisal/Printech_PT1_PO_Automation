@@ -1,0 +1,53 @@
+{
+  "_comment": "Coordinates for OFFICIAL server (PVT Sales), 1280x720 RDP, maximized. Measured 2026-07-23 -- may need tuning by trial and error.",
+  "item_information_grid": {
+    "row1_reference_point": {"x": 108, "y": 379},
+    "row_height_px": 15,
+    "columns_offset_from_code": {
+      "Code": 0,
+      "Name": 120,
+      "Rate Applied": 353,
+      "Quantity Kgs": 484,
+      "Meters": 584,
+      "Quantity (Pcs)": 684,
+      "Rate": 785
+    }
+  },
+  "rate_applied_dropdown": {
+    "_comment": "Click opens dropdown; typing first letter + Enter selects option.",
+    "options": {
+      "Pcs": "P",
+      "Kgs": "K",
+      "Meters": "M"
+    }
+  },
+  "date_fields": {
+    "_comment": "UIA-based -- no coordinates needed. Found via title_re pattern.",
+    "delivery_date":    {"found_index": 1},
+    "customer_po_date": {"found_index": 2}
+  },
+  "oc_dropdowns": {
+    "_comment": "Measured 2026-07-23 at 1280x720 -- may need tuning.",
+    "oc_category": {"x": 347, "y": 139},
+    "oc_type":     {"x": 498, "y": 140}
+  },
+  "safe_focus": {"x": 337, "y": 184},
+  "item_picker_popup": {
+    "_comment": "Measured 2026-07-23 -- may need tuning.",
+    "filter_dropdown_coord": [254, 592],
+    "search_box_coord":      [645, 593],
+    "find_button_coord":     [258, 665],
+    "results_grid_coord":    [468, 201],
+    "filter_dropdown_auto_id": "5",
+    "search_box_auto_id": "7",
+    "find_button_title": "Find",
+    "first_result_row_offset": {
+      "x": 468,
+      "y": 201
+    }
+  },
+  "schedule_date_box": {
+    "quantity_kgs_cell":      {"x": 577, "y": 381},
+    "schedule_quantity_row1": {"x": 772, "y": 222}
+  }
+}

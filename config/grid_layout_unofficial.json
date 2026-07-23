@@ -1,5 +1,5 @@
 {
-  "_comment": "All coordinates measured at 1280x720 RDP session resolution on TEST SERVER (PTP-ERP-DBX-Test), window MAXIMIZED. Re-measure if RDP resolution or server changes.",
+  "_comment": "Coordinates for UNOFFICIAL server (PT-1_Sales), 1280x720 RDP, maximized. Re-measure if resolution changes.",
   "item_information_grid": {
     "row1_reference_point": {"x": 111, "y": 535},
     "row_height_px": 15,
@@ -22,17 +22,18 @@
     }
   },
   "date_fields": {
-    "_comment": "Coordinate-based -- Pane controls invisible to UIA. Measured 2026-07-16 at 1280x720.",
-    "delivery_date":    {"x": 306, "y": 257},
-    "customer_po_date": {"x": 492, "y": 253}
+    "_comment": "UIA-based -- no coordinates needed. Found via title_re pattern.",
+    "delivery_date":    {"found_index": 1},
+    "customer_po_date": {"found_index": 2}
   },
   "oc_dropdowns": {
     "_comment": "Owner-drawn dropdowns invisible to UIA. Measured 2026-07-16 at 1280x720.",
     "oc_category": {"x": 500, "y": 200},
     "oc_type":     {"x": 496, "y": 144}
   },
+  "safe_focus": {"x": 190, "y": 205},
   "item_picker_popup": {
-    "_comment": "Controls confirmed via win32 EnumChildWindows 2026-07-21. Popup is top-level (not UIA child). Coords = center of each control rect.",
+    "_comment": "Confirmed via win32 EnumChildWindows 2026-07-21.",
     "filter_dropdown_coord": [382, 633],
     "search_box_coord":      [645, 593],
     "find_button_coord":     [258, 665],
@@ -41,9 +42,12 @@
     "search_box_auto_id": "7",
     "find_button_title": "Find",
     "first_result_row_offset": {
-      "_comment": "Measured 2026-07-20 at 1280x720 RDP session on TEST SERVER using measure_mouse.py.",
       "x": 537,
       "y": 290
     }
+  },
+  "schedule_date_box": {
+    "quantity_kgs_cell":      {"x": 900, "y": 535},
+    "schedule_quantity_row1": {"x": 1100, "y": 300}
   }
 }
