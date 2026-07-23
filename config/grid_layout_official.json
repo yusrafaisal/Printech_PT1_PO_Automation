@@ -1,7 +1,7 @@
 {
   "_comment": "Coordinates for OFFICIAL server (PVT Sales), 1280x720 RDP, maximized. Measured 2026-07-23 -- may need tuning by trial and error.",
   "item_information_grid": {
-    "row1_reference_point": {"x": 111, "y": 536},
+    "row1_reference_point": {"x": 111, "y": 557},
     "row_height_px": 15,
     "columns_offset_from_code": {
       "Code": 0,
@@ -47,7 +47,7 @@
     }
   },
   "schedule_date_box": {
-    "quantity_kgs_cell":      {"x": 900, "y": 536},
-    "schedule_quantity_row1": {"x": 1100, "y": 300}
+    "quantity_kgs_cell":      {"x": 900, "y": 557},
+    "schedule_quantity_row1": {"x": 1120, "y": 300}
   }
 }

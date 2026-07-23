@@ -67,22 +67,28 @@ def fill_editable_field(win, field_map, field_name, value, tab_after=False):
         raise FieldFillError(f"Could not fill '{field_name}' (auto_id={auto_id}): {e}")
 
 
-def fill_date_field(win, field_name, date_str):
+def fill_date_field(win, field_name, date_str, server="unofficial"):
     """
     Fills Delivery Date or Customer PO Date via UIA child_window lookup.
-    found_index=1 for delivery_date, found_index=2 for customer_po_date.
+    Unofficial: delivery_date=found_index 1, customer_po_date=found_index 2.
+    Official: only customer_po_date exists, found_index=1.
     date_str must be DD/MM/YYYY.
     """
     date_field_index = {
-        "delivery_date":    1,
-        "customer_po_date": 2,
+        "unofficial": {
+            "delivery_date":    1,
+            "customer_po_date": 2,
+        },
+        "official": {
+            "customer_po_date": 1,
+        },
     }
-    if field_name not in date_field_index:
+    if field_name not in date_field_index[server]:
         raise FieldFillError(
-            f"Unknown date field '{field_name}' -- must be 'delivery_date' or 'customer_po_date'"
+            f"Date field '{field_name}' not available on {server} server"
         )
 
-    found_index = date_field_index[field_name]
+    found_index = date_field_index[server][field_name]
     try:
         date_pane = win.child_window(
             title_re=r"\d{2}/\d{2}/\d{4}",
@@ -188,7 +194,7 @@ def fill_top_section(win, field_map, grid_layout, order_data, server="unofficial
         if key in order_data:
             if key == "delivery_date" and server == "official":
                 continue  # no delivery date field on official server
-            fill_date_field(win, key, order_data[key])
+            fill_date_field(win, key, order_data[key], server)
 
     # Reset focus after date fields -- the trailing TAB in fill_date_field
     # leaves focus on Remarks (one more TAB would enter the grid). Clicking
