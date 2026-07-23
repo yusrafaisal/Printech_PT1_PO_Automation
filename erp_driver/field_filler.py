@@ -162,9 +162,11 @@ def fill_oc_dropdowns(win, grid_layout, oc_category, oc_type):
         raise FieldFillError(f"Could not fill OC Type: {e}")
 
 
-def fill_top_section(win, field_map, grid_layout, order_data):
+def fill_top_section(win, field_map, grid_layout, order_data, server="unofficial"):
     """
     Fills every top-section field from order_data dict.
+    server: "unofficial" or "official" -- delivery_date field does not exist
+            on the official server so it is skipped when server="official".
     """
     if "oc_category" in order_data:
         fill_oc_dropdowns(
@@ -184,6 +186,8 @@ def fill_top_section(win, field_map, grid_layout, order_data):
 
     for key in ["delivery_date", "customer_po_date"]:
         if key in order_data:
+            if key == "delivery_date" and server == "official":
+                continue  # no delivery date field on official server
             fill_date_field(win, key, order_data[key])
 
     # Reset focus after date fields -- the trailing TAB in fill_date_field

@@ -61,7 +61,7 @@ def _pause(msg):
     input(f"\n>>> {msg}\n>>> Press Enter to continue...")
 
 
-def process_order(win, field_map, grid_layout, order, items):
+def process_order(win, field_map, grid_layout, order, items, server):
     first = items[0]
 
     order_data = {
@@ -78,7 +78,7 @@ def process_order(win, field_map, grid_layout, order, items):
     window_control.start_new_order(win, field_map)
 
     print("  Filling top section...")
-    field_filler.fill_top_section(win, field_map, grid_layout, order_data)
+    field_filler.fill_top_section(win, field_map, grid_layout, order_data, server)
     print(f"    Customer: {order['customer_name']} ({order['customer_code']})")
     print(f"    PO#: {first['po_number']}  Date: {first['po_date']}")
     print(f"    Delivery: {first['delivery_date']}")
@@ -166,7 +166,7 @@ def run(server):
             continue
 
         try:
-            process_order(win, field_map, grid_layout, order, items)
+            process_order(win, field_map, grid_layout, order, items, server)
             _move_pdf(order["pdf_path"], "Done")
         except Exception as e:
             print(f"  ERP ERROR: {e}")
