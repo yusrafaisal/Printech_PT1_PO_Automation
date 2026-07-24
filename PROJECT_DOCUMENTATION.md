@@ -26,12 +26,18 @@ Printech Packages receives Purchase Orders (POs) from customers as PDFs. Every d
 The ERP has **no exposed database or API** — automation must drive the actual on-screen GUI via Windows UI Automation (pywinauto), running **on the same server** inside the same interactive RDP session where PT-1_Sales is open.
 
 **Two ERP servers (by invoice registration status):**
-- **Unofficial server**: handles **Unregistered** invoices. This is where all development happened (`PTP-ERP-DBX-Test`, Windows Server 2016, IP `192.168.40.28`). Fully working end-to-end as of 2026-07-22.
-- **Official server**: handles **Registered** invoices. New GUI window, almost identical layout to the unofficial server but with different control `auto_id`s (confirmed at least for Station Code). Work just starting as of 2026-07-23 — see §8.
+- **Unofficial server**: handles **Unregistered** invoices. Fully working end-to-end as of 2026-07-22.
+- **Official server**: handles **Registered** invoices. Fully working end-to-end as of 2026-07-23.
 
-`orchestrator.py` now takes a `--server` flag (`--server official` / `--server unofficial`) to target the right ERP instance and (once built) the right field map.
+Both servers use the same codebase. `orchestrator.py` takes a `--server` flag (`--server official` / `--server unofficial`) to load the correct field map, grid layout, and skip fields that don't exist on that server.
 
-**Production go-live note:** coordinates/auto_ids for whichever server(s) go to production still need final re-verification before go-live.
+**Key differences between servers (all handled in code):**
+- `auto_id` values for all Edit controls are +1 on official vs unofficial — handled via separate `erp_field_map_official.json`
+- Official server has **no Delivery Date field** — skipped automatically when `--server official`
+- Official server Customer PO Date is `found_index=1` (only date field); unofficial is `found_index=2` — handled in `fill_date_field` via server param
+- `_safe_focus` click after date fields only runs on unofficial server — on official it was hitting the wrong area
+
+**Production go-live note:** coordinates/auto_ids still need final re-verification before go-live.
 
 ---
 
@@ -64,25 +70,27 @@ Layer 5: Orchestrator — coordinates everything (orchestrator.py)
 PT1_PO_Automation/
 ├── config/
 │   ├── erp_field_map.json              ✅ DONE (unofficial server — verified 2026-07-21)
-│   │                                    ⏳ TODO: separate map needed for official server (auto_ids differ)
-│   ├── grid_layout.json                ✅ DONE (coordinates confirmed 2026-07-21, unofficial server only)
-│   └── customers.json                  ✅ DONE
+│   ├── erp_field_map_official.json     ✅ DONE (official server — mapped 2026-07-23, all IDs are +1 vs unofficial)
+│   ├── grid_layout_unofficial.json     ✅ DONE (coordinates confirmed 2026-07-21)
+│   ├── grid_layout_official.json       ✅ DONE (coordinates confirmed 2026-07-23)
+│   └── customers.json                  ✅ DONE (see §7 for schema and multi-server customer code handling)
 ├── parsers/
 │   ├── __init__.py                     ✅ DONE
 │   └── cocacola.py                     ✅ DONE, verified against real PDF
 ├── erp_driver/
 │   ├── __init__.py                     ✅ DONE
 │   ├── window_control.py               ✅ DONE
-│   ├── field_filler.py                 ✅ DONE
+│   ├── field_filler.py                 ✅ DONE (server-aware: delivery_date, date found_index, safe_focus all conditional)
 │   ├── grid_filler.py                  ✅ DONE, fully verified 2026-07-21; patched 2026-07-23 (clipboard validation, see §6)
 │   └── item_picker.py                  ✅ DONE, fully verified 2026-07-21
 ├── PO_Inbox/
-│   └── COCA COLA   MULTAN) - 010200030159/
-│       └── Registered/
-│           └── Done/                   (processed PDFs moved here automatically)
-│           └── Failed/                 (failed PDFs moved here automatically)
+│   └── <Customer Name> - <Customer Code>/
+│       └── Registered/     ← official server PDFs go here
+│       └── Unregistered/   ← unofficial server PDFs go here
+│           └── Done/       (processed PDFs moved here automatically)
+│           └── Failed/     (failed PDFs moved here automatically)
 ├── ingest.py                           ✅ DONE
-├── orchestrator.py                     ✅ DONE, end-to-end verified 2026-07-22
+├── orchestrator.py                     ✅ DONE, end-to-end verified on both servers 2026-07-23
 ├── test_manual.py                      ✅ DONE (kept for debugging ERP driver only)
 └── PROJECT_DOCUMENTATION.md
 ```
@@ -98,22 +106,27 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 
 ---
 
-## 5. What is fully working (as of 2026-07-22, unofficial server)
+## 5. What is fully working (as of 2026-07-23, both servers)
 
-### Layer 4: ERP Driver — fully complete and verified
+### Layer 4: ERP Driver — fully complete and verified on both servers
 
-| Step | What happens | Status |
-|------|-------------|--------|
-| Connect | pywinauto connects to running PT-1_Sales | ✅ |
-| Maximize | Window forced to maximized state | ✅ |
-| Clear + New | Clears form, generates new OC No. | ✅ |
-| Fill top section | OC Category, OC Type, Station Code, Customer Code, PO#, Delivery Date, Customer PO Date | ✅ |
-| Open item picker | Click Code cell row 1 → popup opens | ✅ |
-| Filter by client code | Set dropdown to Client_Code, type code, auto-filter to 1 result | ✅ |
-| Select item | double_click result row → Code + Name populate in grid | ✅ |
-| Fill Rate Applied | F2 to activate, type letter (P/K/M), Tab | ✅ |
-| Fill Quantity | F2, type value, Tab x2 | ✅ |
-| Fill Rate | F2, type value, Tab x2 (triggers Amount auto-calc) | ✅ |
+| Step | What happens | Unofficial | Official |
+|------|-------------|------------|---------|
+| Connect | pywinauto connects to running PT-1_Sales | ✅ | ✅ |
+| Maximize | Window forced to maximized state | ✅ | ✅ |
+| Clear + New | Clears form, generates new OC No. | ✅ | ✅ |
+| OC Category / OC Type | Dropdown fill via coordinates | ✅ | ✅ |
+| Station Code | auto_id=35 (unofficial) / 36 (official) | ✅ | ✅ |
+| Customer Code | auto_id=33 (unofficial) / 34 (official) | ✅ | ✅ |
+| Customer PO# | auto_id=23 (unofficial) / 24 (official) | ✅ | ✅ |
+| Delivery Date | found_index=1, filled | ✅ | skipped (field absent) |
+| Customer PO Date | found_index=2 (unofficial) / 1 (official) | ✅ | ✅ |
+| Open item picker | Click Code cell row 1 → popup opens | ✅ | ✅ |
+| Filter by client code | Set dropdown to Client_Code, type code | ✅ | ✅ |
+| Select item | double_click result row → Code + Name populate | ✅ | ✅ |
+| Fill Rate Applied | F2 + letter + Tab | ✅ | ✅ |
+| Fill Quantity | F2 + value + Tab x2 | ✅ | ✅ |
+| Fill Rate | F2 + value + Tab x2 (triggers Amount auto-calc) | ✅ | ✅ |
 
 ### Layer 2: Parser — complete for Coca-Cola
 
@@ -124,7 +137,7 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 | client_code | Material column per line item | ✅ |
 | description | Description column | ✅ |
 | quantity_value | Qty column, comma=thousands separator | ✅ |
-| delivery_date | DlvDate column → DD/MM/YYYY | ✅ |
+| delivery_date | DlvDate column → DD/MM/YYYY | ✅ (used on unofficial only) |
 | rate_value | Price column ÷ Unit Qty (702.27 ÷ 1000 = 0.70227) | ✅ |
 
 ### Layer 1: Ingestion — complete
@@ -135,14 +148,23 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 
 ### Layer 5: Orchestrator — complete
 - End-to-end flow: scan → parse → ERP fill → move PDF
+- `--server` flag selects field map, grid layout, and server-specific behavior
 - Pauses after each item row for human review
 - Stops before Save (human clicks Save manually)
 - Failed PDFs moved to `Failed/`, successful to `Done/`
-- Run with: `C:\PyPortable\python.exe orchestrator.py`
 
 ---
 
 ## 6. Key implementation details and gotchas
+
+### Official vs unofficial server differences (all resolved)
+
+| Difference | How handled |
+|---|---|
+| All Edit control auto_ids are +1 on official | Separate `erp_field_map_official.json` |
+| No Delivery Date field on official | `fill_top_section` skips it when `server=="official"` |
+| Customer PO Date is found_index=1 on official (only date field) | `fill_date_field` takes `server` param, uses correct index |
+| `_safe_focus` click after dates breaks on official | Only called when `server=="unofficial"` |
 
 ### Item picker popup
 - Popup is a **top-level window** (`ThunderRT6FormDC`), NOT a UIA child of the main window
@@ -171,8 +193,8 @@ Code cell click → popup opens → item selected → Code filled
 - `win32gui.EnumChildWindows` ✅ works for inspection
 
 ### Coordinates (1280x720, test server, maximized)
-- `row1_reference_point`: `(111, 535)` — y=535 is critical
-- `FILTER_DROPDOWN_COORD`: `(263, 900)` — confirmed working
+- `row1_reference_point`: `(111, 535)` — y=535 is critical (same on both servers)
+- `FILTER_DROPDOWN_COORD`: `(263, 900)` — confirmed working on both servers
 - `RESULT_ROW_COORD`: `(537, 290)` — first result row after filtering
 
 ### Number format in Coca-Cola PDFs
@@ -183,44 +205,45 @@ Code cell click → popup opens → item selected → Code filled
 
 ### Clipboard-read validation for quantity_kgs (fixed 2026-07-23)
 - Symptom: intermittent pywinauto error `Unknown code: inbox_dir` when `grid_filler.py` called `win.type_keys(quantity_kgs)`
-- Root cause: `quantity_kgs` is read via clipboard (Ctrl+C); if focus was on the wrong control, the clipboard held garbage (e.g. an internal string like `inbox_dir`) instead of the number, and that garbage got typed straight into the ERP
-- Fix applied in `grid_filler.py`: after reading the clipboard, validate it parses as a float before using it; if it doesn't, treat as empty and retry (up to 3x) instead of typing garbage
-- Status: ✅ patched and pulled to server 2026-07-23, not yet re-tested against a live run that previously triggered it
-
-### Official server: control auto_ids differ from unofficial server (open, 2026-07-23)
-- Running `orchestrator.py --server official` on a real order reached "Fill top section" but failed:
-  `ERP ERROR: Could not fill 'station_code' (auto_id=35): (-2146233079, None, (None, None, None, 0, None))`
-- The GUI is visually almost identical, but `auto_id=35` (Station Code's id on the unofficial server) does not resolve on the official server — after failing to fill Station Code, focus fell through to the next Tab stop instead of erroring out visibly
-- **auto_id values are not guaranteed to match between the two ERP installations** — Customer Code and Customer PO# are also suspect and need to be re-checked, not just Station Code
-- Next diagnostic step (not yet run): with the official server ERP window open, enumerate its Edit controls via pywinauto to read back the real auto_ids:
-  ```powershell
-  C:\PyPortable\python.exe -c "
-  from pywinauto import Application
-  app = Application(backend='uia').connect(title_re='.*PVT Sales.*')
-  win = app.top_window()
-  for ctrl in win.descendants(control_type='Edit'):
-      try:
-          print(f'auto_id={ctrl.automation_id()!r:10} title={ctrl.window_text()!r:20} rect={ctrl.rectangle()}')
-      except:
-          pass
-  "
-  ```
-- Once the output is captured, map the correct auto_ids for Station Code, Customer Code, and Customer PO# and create an official-server variant of `erp_field_map.json`
-
-### customers.json key matching
-- Key must match **exactly** the customer name portion of the folder name (left of ` - `)
-- `ingest.py` splits on `re.split(r'\s*-\s*', folder_name, maxsplit=1)` so spacing around hyphen is flexible
-- Current key: `"COCA COLA   MULTAN)"` matching folder `COCA COLA   MULTAN) - 010200030159`
+- Root cause: clipboard held garbage instead of the number if focus was on the wrong control
+- Fix: validate clipboard value parses as float before using; retry up to 3x
+- Status: ✅ patched 2026-07-23
 
 ---
 
-## 7. customers.json schema
+## 7. customers.json schema and multi-server customer codes
+
+Same customer (e.g. Coca-Cola Multan) has **different customer codes and station codes on official vs unofficial server**. Unregistered POs → unofficial server. Registered POs → official server.
+
+**Recommended approach — separate folder entries per server:**
+
+```
+PO_Inbox/
+├── COCA COLA MULTAN UNREG - 010200030159/   ← unofficial server customer code
+│   └── Unregistered/
+└── COCA COLA MULTAN REG - 010200050339/     ← official server customer code
+    └── Registered/
+```
+
+Each folder maps to its own `customers.json` entry with the correct `customer_code`, `station_code`, and `oc_category` for that server. The operator drops the PDF into the right folder depending on whether it's a Registered or Unregistered PO. `ingest.py` picks up the customer code from the folder name — no code changes needed.
 
 ```json
 {
-  "COCA COLA   MULTAN)": {
+  "COCA COLA MULTAN UNREG": {
+    "customer_name": "COCA COLA MULTAN UNREG",
     "customer_code": "010200030159",
     "station_code": "11",
+    "oc_category": "Un-Registered",
+    "oc_type": "Approved",
+    "rate_applied_option": "Pcs",
+    "unit_column": "Quantity (Pcs)",
+    "parser": "cocacola"
+  },
+  "COCA COLA MULTAN REG": {
+    "customer_name": "COCA COLA MULTAN REG",
+    "customer_code": "010200050339",
+    "station_code": "12",
+    "oc_category": "Registered",
     "oc_type": "Approved",
     "rate_applied_option": "Pcs",
     "unit_column": "Quantity (Pcs)",
@@ -229,47 +252,54 @@ Code cell click → popup opens → item selected → Code filled
 }
 ```
 
-`parser` value must match filename in `parsers/` without `.py` extension.
+The `--server` flag is still passed manually by the operator when running the script — or the GUI (future) can infer it from `oc_category` in the order dict.
 
 ---
 
-## 8. Next steps (in priority order)
+## 8. Adding a new customer — checklist
 
-**Currently on: setting up the official server (Registered invoices).** Unofficial server (Unregistered) is done end-to-end. Immediate blocker is the `station_code` auto_id mismatch on the official server (§6).
+1. **Create folder** in `PO_Inbox/`: `<Customer Name> - <Customer Code>/Registered/` and/or `Unregistered/`
+2. **Add entry to `customers.json`** with correct `customer_code`, `station_code`, `oc_category`, `parser`
+3. **Write parser** in `parsers/<parsername>.py` — must implement `parse(pdf_path) -> list[dict]` returning one dict per line item with keys: `po_number`, `po_date`, `client_code`, `description`, `quantity_value`, `delivery_date`, `rate_value`
+4. **Test parser** standalone: `C:\PyPortable\python.exe parsers\<parsername>.py <path_to_pdf>`
+5. **Test end-to-end** with `orchestrator.py --server <official|unofficial>`
 
-1. **[IN PROGRESS] Get official-server control auto_ids** — run the pywinauto Edit-control enumeration script in §6 on the official server, paste the output back, identify correct auto_ids for Station Code, Customer Code, and Customer PO#
+Each customer's PDF format is different — the only thing that changes per customer is the parser. Everything else (ERP driver, grid filler, item picker, orchestrator) is reused as-is.
 
-2. **Create official-server field map** — once auto_ids are known, add an official-server variant of `erp_field_map.json` (e.g. `erp_field_map_official.json`) and wire it up via the `--server` flag so `orchestrator.py --server official` uses the right map
+---
 
-3. **Re-measure coordinates for the official server** — grid/item-picker coordinates (`row1_reference_point`, `FILTER_DROPDOWN_COORD`, `RESULT_ROW_COORD`) are unofficial-server-only; confirm whether the official server's GUI is pixel-identical or needs its own `grid_layout.json` entry
+## 9. Next steps (in priority order)
 
-4. **Re-run orchestrator against official server** — once field map + coordinates are fixed, retest `orchestrator.py --server official` end-to-end on a real Registered-invoice PO
+1. **Build parsers for remaining customers** — each new customer needs a parser file. Use `cocacola.py` as the reference implementation. Handle edge cases per customer (multi-page PDFs, different number formats, missing fields).
 
-5. **Re-test the clipboard validation fix** — confirm the `quantity_kgs` retry logic (§6) actually resolves the intermittent `Unknown code: inbox_dir` error on a live run
+2. **Verify `customers.json` entries for official server** — confirm correct customer codes and station codes for Registered versions of each customer. Update folder structure and JSON accordingly (see §7).
 
-6. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Need to verify whether real multi-item POs have all items on page 1 or span pages. If pages, update `cocacola.py` to iterate `pdf.pages`
+3. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Verify with real multi-item POs and update parser to iterate `pdf.pages` if needed.
 
-7. **Handle rows 2+ in ERP grid** — `grid_filler.py` currently only handles row 1 (coordinate click). Rows 2+ are reached via Tab after the previous row's Rate field. Need to verify the Tab flow correctly lands on the Code cell of row 2 and that `item_picker.pick_item` works for row 2 without a coordinate click
+4. **Verify rows 2+ ERP grid filling** — Tab flow after row 1 Rate field should land on Code cell of row 2. Needs live verification with a real multi-item PO.
 
-8. **Build GUI** — simple Tkinter or PySimpleGUI window with:
+5. **Re-test clipboard validation fix** — confirm the `quantity_kgs` retry logic resolves the intermittent error on a live run.
+
+6. **Build GUI** — simple Tkinter or PySimpleGUI window with:
    - "Run" button → calls `orchestrator.run()`
    - Queue panel showing pending PDFs
    - Activity log (live output)
    - Packaged as PyInstaller exe so non-technical staff can run it
 
-9. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `orchestrator.process_order()`
-
-10. **Add more customers** — each new customer needs: folder in `PO_Inbox/`, entry in `customers.json`, parser file in `parsers/`
+7. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `process_order()`.
 
 ---
 
-## 9. Useful reference commands (test server)
+## 10. Useful reference commands (test server)
 
 ```powershell
 cd C:\Users\erp_support\Desktop\PT1_PO_Automation
 
-# Run full automation (main entry point)
-C:\PyPortable\python.exe orchestrator.py
+# Run full automation — unofficial server (Unregistered invoices)
+C:\PyPortable\python.exe orchestrator.py --server unofficial
+
+# Run full automation — official server (Registered invoices)
+C:\PyPortable\python.exe orchestrator.py --server official
 
 # Test ERP driver only (no PDF parsing)
 C:\PyPortable\python.exe test_manual.py
@@ -280,6 +310,18 @@ C:\PyPortable\python.exe parsers\cocacola.py PO_Inbox\...\4500813090.pdf
 # Measure a screen coordinate
 C:\PyPortable\python.exe measure_mouse.py
 
+# Enumerate Edit controls on official server (for auto_id mapping)
+C:\PyPortable\python.exe -c "
+from pywinauto import Application
+app = Application(backend='uia').connect(title_re='.*PVT Sales.*')
+win = app.top_window()
+for ctrl in win.descendants(control_type='Edit'):
+    try:
+        print(f'auto_id={ctrl.automation_id()!r:10} title={ctrl.window_text()!r:20} rect={ctrl.rectangle()}')
+    except:
+        pass
+"
+
 # Git
 C:\MinGit\cmd\git.exe pull
 C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
@@ -287,13 +329,10 @@ C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
 
 ---
 
-## 10. Deferred / open questions
+## 11. Deferred / open questions
 
-- **Official server field map**: auto_ids for Station Code (confirmed wrong), Customer Code, Customer PO# not yet re-mapped — active blocker, see §6/§8
-- **Official server coordinates**: not yet confirmed identical to unofficial server's `grid_layout.json`
-- **Clipboard validation fix**: patched but not yet re-verified on a live run
 - **Multi-page PDFs**: parser reads page 1 only — needs verification with real multi-item POs
-- **Row 2+ ERP filling**: Tab flow after row 1 Rate field needs live verification
+- **Row 2+ ERP filling**: Tab flow after row 1 Rate field needs live verification with multi-item PO
 - **GUI**: not yet built
 - **Auto-save**: deferred until flow is trusted
-- **Other customers**: architecture ready, just needs folder + JSON entry + parser file
+- **Other customers**: architecture ready, just needs folder + JSON entry + parser file per customer
