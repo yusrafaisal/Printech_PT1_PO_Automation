@@ -112,11 +112,11 @@ def parse(pdf_path):
         r'^\s*\d+\s+'                           # line number
         r'(\d[\d\-]+)\s+'                       # client_code e.g. 410-005-755
         r'(.+?)\s+'                             # description (non-greedy)
-        r'([\d,]+)\s+'                          # quantity e.g. 3,000,000
+        r'([\d,]+(?:\.\d+)?)\s+'                # quantity e.g. 3,000,000 or 800,000.0
         r'(PC|KG|M)\s+'                         # unit
         r'(\S+)\s+'                             # location e.g. Multan
         r'(\d{2}\.\d{2}\.\d{4})\s+'            # delivery date
-        r'([\d,]+)\s+PKR\s+'                    # price e.g. 702,27
+        r'([\d.,]+)\s+PKR\s+'                   # price e.g. 702,27 or 4.663,36
         r'([\d.]+)',                            # unit qty e.g. 1.000
         re.MULTILINE | re.IGNORECASE
     )
