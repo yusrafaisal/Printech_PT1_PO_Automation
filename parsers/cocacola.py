@@ -79,34 +79,32 @@ def parse(pdf_path):
     """
     try:
         with pdfplumber.open(pdf_path) as pdf:
-            page1 = pdf.pages[0]
-            text = page1.extract_text()
+            pages = [p.extract_text() or "" for p in pdf.pages]
     except Exception as e:
         raise CocaColaParseError(f"Could not open/read PDF: {e}")
 
-    if not text:
+    if not pages or not pages[0]:
         raise CocaColaParseError("Page 1 extracted no text -- PDF may be scanned/image.")
 
-    # ── Header ───────────────────────────────────────────────────────────────
+    page1_text = pages[0]
 
-    po_match = re.search(r'Purch\.\s*Order:\s*(\d+)', text)
+    # ── Header (page 1 only) ─────────────────────────────────────────────────
+
+    po_match = re.search(r'Purch\.\s*Order:\s*(\d+)', page1_text)
     if not po_match:
         raise CocaColaParseError("Could not find 'Purch. Order' number in PDF.")
     po_number = po_match.group(1).strip()
 
-    date_match = re.search(r'Date:\s*(\d{2}\.\d{2}\.\d{4})', text)
+    date_match = re.search(r'Date:\s*(\d{2}\.\d{2}\.\d{4})', page1_text)
     if not date_match:
         raise CocaColaParseError("Could not find 'Date' in PDF header.")
     po_date = _reformat_date(date_match.group(1))
 
-    # ── Line items ───────────────────────────────────────────────────────────
-    # Confirmed raw line from PDF:
-    # "50 410-005-755 LBL OPP COCACOLA 2.0L 3,000,000 PC Multan 10.05.2026 702,27 PKR 1.000"
-    # followed by ".00" on the next line (PDF wraps the quantity's decimal part)
-
+    # ── Line items (all pages) ────────────────────────────────────────────────
+    # Pages after items contain Terms & Conditions only -- no lines will match there.
     # Strip PDF line-wrap artifacts: quantity digits wrap to next line as ".00" or "0"
-    # e.g. "1,080,000\n.00\nPC" and "800,000.0\n0\nPC" both become a single clean line
-    clean_text = re.sub(r'\n(\.00|0)\n', '\n', text)
+    combined = "\n".join(pages)
+    clean_text = re.sub(r'\n(\.00|0)\n', '\n', combined)
 
     item_pattern = re.compile(
         r'^\s*\d+\s+'                           # line number
