@@ -30,8 +30,12 @@ def _parse_quantity(text):
     """
     Parse quantity: comma is thousands separator.
     "3,000,000" -> 3000000
+    "800,000.0" -> 800000  (PDF wraps trailing "0" to next line, leaving ".0" attached)
     """
-    return int(text.strip().replace(',', ''))
+    text = text.strip()
+    if '.' in text:
+        text = text.split('.')[0]  # drop decimal part entirely
+    return int(text.replace(',', ''))
 
 
 def _parse_price(text):
@@ -100,8 +104,9 @@ def parse(pdf_path):
     # "50 410-005-755 LBL OPP COCACOLA 2.0L 3,000,000 PC Multan 10.05.2026 702,27 PKR 1.000"
     # followed by ".00" on the next line (PDF wraps the quantity's decimal part)
 
-    # First strip the ".00" line-wrap artifact
-    clean_text = re.sub(r'\n\.00\n', '\n', text)
+    # Strip PDF line-wrap artifacts: quantity digits wrap to next line as ".00" or "0"
+    # e.g. "1,080,000\n.00\nPC" and "800,000.0\n0\nPC" both become a single clean line
+    clean_text = re.sub(r'\n(\.00|0)\n', '\n', text)
 
     item_pattern = re.compile(
         r'^\s*\d+\s+'                           # line number

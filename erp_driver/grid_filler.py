@@ -63,6 +63,20 @@ def _tab(win, count=1):
         time.sleep(0.15)
 
 
+def _clear_clipboard():
+    """Clear clipboard so stale values from previous orders can't bleed in."""
+    try:
+        win32clipboard.OpenClipboard()
+        win32clipboard.EmptyClipboard()
+    except Exception:
+        pass
+    finally:
+        try:
+            win32clipboard.CloseClipboard()
+        except Exception:
+            pass
+
+
 def _read_clipboard():
     """Read current clipboard text content."""
     win32clipboard.OpenClipboard()
@@ -90,6 +104,7 @@ def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
         # --- Read Quantity Kgs from item grid (retry up to 3 times) ---
         quantity_kgs = ""
         for attempt in range(3):
+            _clear_clipboard()          # discard any stale value from previous order
             mouse.click(button="left", coords=qty_kgs_coord)
             time.sleep(0.5)
             win.type_keys("{F2}")
