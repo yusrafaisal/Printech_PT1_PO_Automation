@@ -38,7 +38,8 @@ def _append(text, cls=""):
 
 def _classify(line):
     s = line.lower()
-    if any(k in s for k in ("error","failed","skip","warn")): return "err"
+    if any(k in s for k in ("error","failed","skip")): return "err"
+    if "warn" in s: return "info"
     if any(k in s for k in ("done","parsed","connected","complete","saved")): return "ok"
     if line.strip().startswith("==="): return "head"
     return ""
@@ -253,6 +254,11 @@ function doPause(){
         post('/resume');
     }
 }
+</script>
+<script>
+window.addEventListener('beforeunload', function() {
+    navigator.sendBeacon('/shutdown');
+});
 </script>
 </body>
 </html>"""
