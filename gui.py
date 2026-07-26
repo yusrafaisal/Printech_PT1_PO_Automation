@@ -29,6 +29,7 @@ _proceed_event  = threading.Event()
 _paused         = False   # True = user hit Pause, orchestrator will wait before next item
 _pause_event    = threading.Event()
 _pause_event.set()        # not paused by default
+_stop_event     = threading.Event()  # set = stop requested
 
 def _append(text, cls=""):
     with _lock:
@@ -55,6 +56,13 @@ def gui_pause(msg):
     with _lock:
         _waiting   = False
         _pause_msg = ""
+    # Re-focus ERP window so next clicks land on the right window
+    try:
+        import window_control as wc
+        # win is not directly accessible here; orchestrator will call focus via start_new_order
+        pass
+    except Exception:
+        pass
 
 def gui_check_pause():
     """Called before each item — blocks if user has hit Pause."""
@@ -86,6 +94,7 @@ def _run_thread(server):
     # Reset pause state
     _pause_event.set()
     _proceed_event.set()
+    _stop_event.clear()
     with _lock:
         _paused = False
 
@@ -149,8 +158,9 @@ button:disabled{opacity:.35;cursor:not-allowed}
 <div class="row">
   <button id="btn-reg"   onclick="doRun('official')">&#9654; Run Registered</button>
   <button id="btn-unreg" onclick="doRun('unofficial')">&#9654; Run Unregistered</button>
-  <button id="btn-next"  onclick="doNext()">Next &#8594;</button>
-  <button id="btn-pause" onclick="doPause()" disabled>&#9646;&#9646; Pause</button>
+  <button id="btn-next"  onclick="doNext()">Next / Discard</button>
+  <button id="btn-pause" onclick="doPause()" disabled>⏸ Pause</button>
+  <button id="btn-stop"  onclick="doStop()"  disabled style="background:#e74c3c">■ Stop</button>
   <button id="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear log</button>
 </div>
 <div id="log"></div>
@@ -169,10 +179,11 @@ function appendLine(txt,cls){
 function setIdle(){
     el('btn-reg').disabled=el('btn-unreg').disabled=false;
     el('btn-pause').disabled=true;
+    el('btn-stop').disabled=true;
     el('btn-next').style.display='none';
     el('status').textContent='Idle';el('status').style.color='#94a3b8';
     waiting=false;paused=false;
-    el('btn-pause').textContent='&#9646;&#9646; Pause';
+    el('btn-pause').textContent='⏸ Pause';
 }
 function post(url,cb){
     var xhr=new XMLHttpRequest();
@@ -208,6 +219,7 @@ function doRun(server){
     var col=(server==='official')?'#2ecc71':'#3498db';
     el('btn-reg').disabled=el('btn-unreg').disabled=true;
     el('btn-pause').disabled=false;
+    el('btn-stop').disabled=false;
     el('status').textContent='Running - '+label;el('status').style.color=col;
     el('log').innerHTML='';offset=0;waiting=false;paused=false;
     appendLine('========================================================','head');
@@ -223,14 +235,22 @@ function doNext(){
     waiting=false;
     post('/proceed');
 }
+function doStop(){
+    if(!confirm('Stop the current run? The ERP may be left mid-fill.')) return;
+    post('/stop',function(s){
+        if(timer){clearInterval(timer);timer=null;}
+        appendLine('Run stopped by user.','err');
+        setIdle();
+    });
+}
 function doPause(){
     if(!paused){
         paused=true;
-        el('btn-pause').textContent='&#9654; Resume';
+        el('btn-pause').textContent='▶ Resume';
         post('/pause');
     } else {
         paused=false;
-        el('btn-pause').textContent='&#9646;&#9646; Pause';
+        el('btn-pause').textContent='⏸ Pause';
         post('/resume');
     }
 }

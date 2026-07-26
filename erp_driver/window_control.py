@@ -47,8 +47,18 @@ def enforce_known_window_state(win):
         raise ERPWindowError(f"Could not maximize window: {e}")
 
 
+def focus_erp(win):
+    """Bring ERP window to foreground. Always call before any clicks."""
+    try:
+        win.set_focus()
+        time.sleep(0.5)
+    except Exception:
+        pass
+
 def start_new_order(win, field_map):
     """Runs Clear -> New sequence to start a fresh Order Confirmation."""
+    focus_erp(win)   # always grab focus before touching the ERP
+
     buttons = field_map["buttons"]
 
     clear_btn = win.child_window(title=buttons["clear"], control_type="Pane")

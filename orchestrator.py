@@ -59,6 +59,7 @@ def _pause(msg):
 
 def _fill_single_oc(win, field_map, grid_layout, order_data, item, order, server):
     """Fill header + row 1 for one line item. Does not save."""
+    window_control.focus_erp(win)   # always re-focus before touching ERP
     window_control.start_new_order(win, field_map)
     field_filler.fill_top_section(win, field_map, grid_layout, order_data, server)
 
