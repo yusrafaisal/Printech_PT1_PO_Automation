@@ -172,7 +172,7 @@ def run(server):
 
     print(f"=== Scanning PO_Inbox [{server} server] ===")
     try:
-        orders = scan_inbox(INBOX_DIR, CONFIG_PATH)
+        orders = scan_inbox(INBOX_DIR, CONFIG_PATH, server=server)
     except IngestError as e:
         print(f"INGEST ERROR: {e}")
         sys.exit(1)

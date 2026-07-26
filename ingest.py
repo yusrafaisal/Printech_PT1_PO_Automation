@@ -25,19 +25,26 @@ def _load_customers(config_path="config/customers.json"):
         return json.load(f)
 
 
-def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json"):
+def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json", server="unofficial"):
     customers = _load_customers(config_path)
     orders = []
 
     if not os.path.isdir(inbox_dir):
         raise IngestError(f"PO_Inbox directory not found: '{inbox_dir}'")
 
+    # official server -> Registered folder only
+    # unofficial server -> Un-Registered folder only
+    SERVER_FOLDER = {
+        "official":   "Registered",
+        "unofficial": "Un-Registered",
+    }
     TAX_FOLDER_MAP = {
         "registered":    "Registered",
         "unregistered":  "Un-Registered",
         "un-registered": "Un-Registered",
         "un_registered": "Un-Registered",
     }
+    allowed_category = SERVER_FOLDER.get(server, "Registered")
 
     for customer_folder in sorted(os.listdir(inbox_dir)):
         customer_path = os.path.join(inbox_dir, customer_folder)
@@ -78,6 +85,8 @@ def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json"):
             if not oc_category:
                 print(f"  [SKIP] Unknown tax subfolder: {tax_folder}")
                 continue
+            if oc_category != allowed_category:
+                continue  # wrong server -- skip this subfolder
 
             for filename in sorted(os.listdir(tax_path)):
                 if not filename.lower().endswith(".pdf"):

@@ -22,20 +22,37 @@ class ERPWindowError(Exception):
     pass
 
 
-def connect(server="unofficial"):
+def connect(server="unofficial", timeout=30):
     """
     Connects to the running ERP instance for the given server.
-    Raises ERPWindowError if it can't be found.
+    Retries for up to `timeout` seconds so the user has time to switch to
+    the ERP window. Prints a countdown so the log shows what is happening.
+    Raises ERPWindowError if still not found after timeout.
     """
     pattern = WINDOW_TITLE_PATTERNS.get(server)
     if not pattern:
         raise ERPWindowError(f"Unknown server '{server}' -- must be 'unofficial' or 'official'")
-    try:
-        app = Application(backend="uia").connect(title_re=pattern)
-        win = app.window(title_re=pattern)
-        return app, win
-    except Exception as e:
-        raise ERPWindowError(f"Could not connect to ERP window ({server}): {e}")
+
+    label = "PVT Sales" if server == "official" else "PT-1_Sales"
+    print(f"  Please switch to the {label} window...")
+    deadline = time.time() + timeout
+    attempt  = 0
+    while time.time() < deadline:
+        try:
+            app = Application(backend="uia").connect(title_re=pattern, visible_only=False)
+            win = app.window(title_re=pattern)
+            print(f"  ERP window found.")
+            return app, win
+        except Exception:
+            attempt += 1
+            remaining = int(deadline - time.time())
+            if remaining > 0:
+                print(f"  Waiting for {label} window... ({remaining}s remaining)")
+            time.sleep(3)
+    raise ERPWindowError(
+        f"Could not connect to ERP window ({server}) after {timeout}s. "
+        f"Make sure {label} is open and try again."
+    )
 
 
 def enforce_known_window_state(win):
