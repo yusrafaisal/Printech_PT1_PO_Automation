@@ -1,45 +1,121 @@
-import http.server, threading, subprocess, sys, os, webbrowser, json
+"""
+gui.py - PT-1 Sales Order Automation GUI
+Runs orchestrator in a thread (not subprocess) so _pause() can block on
+threading.Event signals from the HTTP endpoints.
 
-PORT   = 5050
-PYTHON = sys.executable
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orchestrator.py")
-CWD    = os.path.dirname(os.path.abspath(__file__))
+Endpoints:
+  GET  /          -> HTML UI
+  GET  /logs      -> poll for log lines
+  POST /start     -> start a run (server=official|unofficial)
+  POST /proceed   -> unblock current _pause() (Next button)
+  POST /pause     -> toggle pause (pauses before next item)
+  POST /resume    -> resume from pause
+"""
 
-_lock    = threading.Lock()
-_running = False
-_log     = []
-_done    = True
+import http.server, threading, sys, os, webbrowser, json, time
+
+PORT = 5050
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+
+# ── Shared state ──────────────────────────────────────────────────────────────
+_lock           = threading.Lock()
+_running        = False
+_log            = []
+_done           = True
+_waiting        = False   # True = orchestrator blocked at a _pause()
+_pause_msg      = ""      # message shown on Next button
+_proceed_event  = threading.Event()
+_paused         = False   # True = user hit Pause, orchestrator will wait before next item
+_pause_event    = threading.Event()
+_pause_event.set()        # not paused by default
+
+def _append(text, cls=""):
+    with _lock:
+        _log.append({"text": text, "cls": cls})
 
 def _classify(line):
     s = line.lower()
     if any(k in s for k in ("error","failed","skip","warn")): return "err"
-    if any(k in s for k in ("done","parsed","connected","complete")): return "ok"
+    if any(k in s for k in ("done","parsed","connected","complete","saved")): return "ok"
     if line.strip().startswith("==="): return "head"
     return ""
 
-def _run_orchestrator(server):
-    global _running, _done
+# ── Pause / proceed hooks (called by orchestrator running in this process) ─────
+
+def gui_pause(msg):
+    """Called instead of input() — blocks until user clicks Next in GUI."""
+    global _waiting, _pause_msg
+    with _lock:
+        _waiting   = True
+        _pause_msg = msg
+    _proceed_event.clear()
+    _append(">>> " + msg + "  [click Next to continue]", "info")
+    _proceed_event.wait()          # block until /proceed is hit
+    with _lock:
+        _waiting   = False
+        _pause_msg = ""
+
+def gui_check_pause():
+    """Called before each item — blocks if user has hit Pause."""
+    _pause_event.wait()            # blocks while paused
+
+
+# ── Monkey-patch orchestrator's _pause before import ─────────────────────────
+import importlib, types
+
+def _load_orchestrator():
+    import orchestrator as orc
+    # Replace _pause with gui_pause
+    orc._pause = gui_pause
+    return orc
+
+# ── Run thread ────────────────────────────────────────────────────────────────
+
+class _LogWriter:
+    """File-like object that captures print() output into _log."""
+    def write(self, text):
+        if text.strip():
+            _append(text.rstrip(), _classify(text.rstrip()))
+    def flush(self): pass
+
+def _run_thread(server):
+    global _running, _done, _log, _paused
+    import io, contextlib
+
+    # Reset pause state
+    _pause_event.set()
+    _proceed_event.set()
+    with _lock:
+        _paused = False
+
+    writer = _LogWriter()
     try:
-        proc = subprocess.Popen(
-            [PYTHON, SCRIPT, "--server", server],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, bufsize=1, cwd=CWD,
-        )
-        for ln in proc.stdout:
-            with _lock:
-                _log.append({"text": ln.rstrip(), "cls": _classify(ln.rstrip())})
-        proc.wait()
-        rc = proc.returncode
-        with _lock:
-            _log.append({"text": ("Run complete." if rc==0 else "Exited with code "+str(rc)+"."),
-                         "cls": ("ok" if rc==0 else "err")})
+        import orchestrator as orc
+        orc._pause = gui_pause
+        orc._check_pause = gui_check_pause
+
+        # Wrap orc.run to redirect stdout
+        old_stdout = sys.stdout
+        sys.stdout = writer
+        try:
+            orc.run(server)
+        finally:
+            sys.stdout = old_stdout
+    except SystemExit:
+        pass
     except Exception as e:
-        with _lock:
-            _log.append({"text": "GUI ERROR: "+str(e), "cls": "err"})
+        _append("THREAD ERROR: " + str(e), "err")
     finally:
         with _lock:
             _running = False
-            _done = True
+            _done    = True
+            _paused  = False
+        _proceed_event.set()   # unblock any stuck pause
+        _pause_event.set()     # unblock any stuck pause-check
+
+
+# ── HTML ──────────────────────────────────────────────────────────────────────
 
 def get_html():
     return """<!DOCTYPE html>
@@ -50,102 +126,120 @@ def get_html():
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#1e1e2e;color:#d4d4d8;font-family:'Segoe UI',sans-serif;
-     height:100vh;display:flex;flex-direction:column;padding:28px 32px 20px;gap:18px}
+     height:100vh;display:flex;flex-direction:column;padding:24px 32px 16px;gap:14px}
 header{display:flex;align-items:center;justify-content:space-between}
-h1{font-size:17px;font-weight:700;color:#fff}
+h1{font-size:16px;font-weight:700;color:#fff}
 #status{font-size:12px;color:#94a3b8}
-.btn-row{display:flex;gap:12px;align-items:center}
-button{padding:10px 24px;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;color:#fff}
-button:disabled{opacity:.38;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{padding:9px 20px;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;color:#fff}
+button:disabled{opacity:.35;cursor:not-allowed}
 #btn-reg{background:#2ecc71}
 #btn-unreg{background:#3498db}
+#btn-next{background:#f39c12;display:none}
+#btn-pause{background:#8e44ad}
 #btn-clear{margin-left:auto;background:transparent;color:#94a3b8;font-weight:400;
-           font-size:12px;padding:6px 12px;border:1px solid #3a3a4e;border-radius:5px;cursor:pointer}
-#log{flex:1;background:#2a2a3d;border-radius:8px;padding:14px 16px;overflow-y:auto;
-     font-family:Consolas,monospace;font-size:12px;line-height:1.65;white-space:pre-wrap}
-.ok{color:#2ecc71}.err{color:#e74c3c}.head{color:#fff;font-weight:bold}
+           font-size:11px;padding:5px 10px;border:1px solid #3a3a4e;border-radius:5px;cursor:pointer}
+#log{flex:1;background:#2a2a3d;border-radius:8px;padding:12px 16px;overflow-y:auto;
+     font-family:Consolas,monospace;font-size:11.5px;line-height:1.65;white-space:pre-wrap}
+.ok{color:#2ecc71}.err{color:#e74c3c}.head{color:#fff;font-weight:bold}.info{color:#f39c12}
 </style>
 </head>
 <body>
 <header><h1>PT-1 &nbsp;Sales Order Automation</h1><span id="status">Idle</span></header>
-<div class="btn-row">
+<div class="row">
   <button id="btn-reg"   onclick="doRun('official')">&#9654; Run Registered</button>
   <button id="btn-unreg" onclick="doRun('unofficial')">&#9654; Run Unregistered</button>
+  <button id="btn-next"  onclick="doNext()">Next &#8594;</button>
+  <button id="btn-pause" onclick="doPause()" disabled>&#9646;&#9646; Pause</button>
   <button id="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear log</button>
 </div>
 <div id="log"></div>
 <script>
-var offset = 0;
-var timer = null;
+var offset=0, timer=null, waiting=false, paused=false;
 
-function getEl(id) { return document.getElementById(id); }
-
-function appendLine(txt, cls) {
-    var s = document.createElement('span');
-    s.className = cls || '';
-    s.textContent = txt;
-    getEl('log').appendChild(s);
-    getEl('log').appendChild(document.createElement('br'));
-    getEl('log').scrollTop = getEl('log').scrollHeight;
+function el(id){return document.getElementById(id);}
+function appendLine(txt,cls){
+    var s=document.createElement('span');
+    s.className=cls||'';
+    s.textContent=txt;
+    el('log').appendChild(s);
+    el('log').appendChild(document.createElement('br'));
+    el('log').scrollTop=el('log').scrollHeight;
 }
-
-function setIdle() {
-    getEl('btn-reg').disabled = false;
-    getEl('btn-unreg').disabled = false;
-    getEl('status').textContent = 'Idle';
-    getEl('status').style.color = '#94a3b8';
+function setIdle(){
+    el('btn-reg').disabled=el('btn-unreg').disabled=false;
+    el('btn-pause').disabled=true;
+    el('btn-next').style.display='none';
+    el('status').textContent='Idle';el('status').style.color='#94a3b8';
+    waiting=false;paused=false;
+    el('btn-pause').textContent='&#9646;&#9646; Pause';
 }
-
-function poll() {
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', '/logs?offset=' + offset, true);
-    xhr.onreadystatechange = function() {
-        if (xhr.readyState === 4 && xhr.status === 200) {
-            var data = JSON.parse(xhr.responseText);
-            for (var i = 0; i < data.lines.length; i++) {
-                appendLine(data.lines[i].text, data.lines[i].cls);
+function post(url,cb){
+    var xhr=new XMLHttpRequest();
+    xhr.open('POST',url,true);
+    xhr.onreadystatechange=function(){if(xhr.readyState===4&&cb)cb(xhr.status);};
+    xhr.send();
+}
+function poll(){
+    var xhr=new XMLHttpRequest();
+    xhr.open('GET','/logs?offset='+offset,true);
+    xhr.onreadystatechange=function(){
+        if(xhr.readyState===4&&xhr.status===200){
+            var data=JSON.parse(xhr.responseText);
+            for(var i=0;i<data.lines.length;i++){
+                appendLine(data.lines[i].text,data.lines[i].cls);
                 offset++;
             }
-            if (data.done) {
-                clearInterval(timer);
-                timer = null;
-                setIdle();
+            // Show/hide Next button
+            if(data.waiting&&!waiting){
+                el('btn-next').style.display='inline-block';
+                waiting=true;
+            } else if(!data.waiting&&waiting){
+                el('btn-next').style.display='none';
+                waiting=false;
             }
+            if(data.done){clearInterval(timer);timer=null;setIdle();}
         }
     };
     xhr.send();
 }
-
-function doRun(server) {
-    var label = (server === 'official') ? 'Registered' : 'Unregistered';
-    var col   = (server === 'official') ? '#2ecc71' : '#3498db';
-    getEl('btn-reg').disabled = true;
-    getEl('btn-unreg').disabled = true;
-    getEl('status').textContent = 'Running - ' + label;
-    getEl('status').style.color = col;
-    getEl('log').innerHTML = '';
-    offset = 0;
-    appendLine('========================================================', 'head');
-    appendLine('  Starting ' + label + ' run  (' + server + ' server)', 'head');
-    appendLine('========================================================', 'head');
-    var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/start?server=' + server, true);
-    xhr.onreadystatechange = function() {
-        if (xhr.readyState === 4) {
-            if (xhr.status === 200) {
-                if (timer) { clearInterval(timer); }
-                timer = setInterval(poll, 800);
-            } else {
-                appendLine('Failed to start.', 'err');
-                setIdle();
-            }
-        }
-    };
-    xhr.send();
+function doRun(server){
+    var label=(server==='official')?'Registered':'Unregistered';
+    var col=(server==='official')?'#2ecc71':'#3498db';
+    el('btn-reg').disabled=el('btn-unreg').disabled=true;
+    el('btn-pause').disabled=false;
+    el('status').textContent='Running - '+label;el('status').style.color=col;
+    el('log').innerHTML='';offset=0;waiting=false;paused=false;
+    appendLine('========================================================','head');
+    appendLine('  Starting '+label+' run  ('+server+' server)','head');
+    appendLine('========================================================','head');
+    post('/start?server='+server,function(s){
+        if(s===200){if(timer)clearInterval(timer);timer=setInterval(poll,800);}
+        else{appendLine('Failed to start.','err');setIdle();}
+    });
+}
+function doNext(){
+    el('btn-next').style.display='none';
+    waiting=false;
+    post('/proceed');
+}
+function doPause(){
+    if(!paused){
+        paused=true;
+        el('btn-pause').textContent='&#9654; Resume';
+        post('/pause');
+    } else {
+        paused=false;
+        el('btn-pause').textContent='&#9646;&#9646; Pause';
+        post('/resume');
+    }
 }
 </script>
 </body>
 </html>"""
+
+
+# ── HTTP Handler ──────────────────────────────────────────────────────────────
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -153,55 +247,72 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             body = get_html().encode('utf-8')
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send(200, "text/html; charset=utf-8", body)
         elif self.path.startswith("/logs"):
             off = 0
-            if "offset=" in self.path:
-                try: off = int(self.path.split("offset=")[1])
-                except: pass
+            try: off = int(self.path.split("offset=")[1])
+            except: pass
             with _lock:
-                lines = _log[off:]
-                done  = _done
-            body = json.dumps({"lines": lines, "done": done}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(body)
+                lines   = _log[off:]
+                done    = _done
+                waiting = _waiting
+                pmsg    = _pause_msg
+            self._send(200, "application/json",
+                       json.dumps({"lines": lines, "done": done,
+                                   "waiting": waiting, "pause_msg": pmsg}).encode())
         else:
             self.send_error(404)
 
     def do_POST(self):
-        global _running, _done, _log
+        global _running, _done, _log, _paused
+
         if self.path.startswith("/start"):
             server = "official" if "server=official" in self.path else "unofficial"
             with _lock:
                 if _running:
-                    self.send_response(409)
-                    self.end_headers()
-                    self.wfile.write(b"busy")
-                    return
+                    self._send(409, "text/plain", b"busy"); return
                 _running = True
                 _done    = False
                 _log     = []
-            threading.Thread(target=_run_orchestrator, args=(server,), daemon=True).start()
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"ok")
+            threading.Thread(target=_run_thread, args=(server,), daemon=True).start()
+            self._send(200, "text/plain", b"ok")
+
+        elif self.path == "/proceed":
+            _proceed_event.set()
+            self._send(200, "text/plain", b"ok")
+
+        elif self.path == "/pause":
+            with _lock:
+                _paused = True
+            _pause_event.clear()
+            _append("Paused. Click Resume to continue.", "info")
+            self._send(200, "text/plain", b"ok")
+
+        elif self.path == "/resume":
+            with _lock:
+                _paused = False
+            _pause_event.set()
+            _append("Resumed.", "ok")
+            self._send(200, "text/plain", b"ok")
+
         else:
             self.send_error(404)
+
+    def _send(self, code, ctype, body):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
 
 class ThreadedServer(http.server.ThreadingHTTPServer):
     pass
 
+
 if __name__ == "__main__":
     srv = ThreadedServer(("127.0.0.1", PORT), Handler)
-    # browser opened by launcher
     print("PT-1 GUI running at http://localhost:" + str(PORT) + "  |  Ctrl+C to stop")
     try:
         srv.serve_forever()

@@ -93,6 +93,7 @@ def process_order_location_map(win, field_map, grid_layout, order, items, server
             skipped += 1
             continue
 
+        _check_pause()
         print(f"\n  --- Item {idx+1}/{total} ---")
 
         order_data = {
