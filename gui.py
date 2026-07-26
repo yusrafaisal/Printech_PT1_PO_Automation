@@ -3,7 +3,7 @@ gui.py - Browser-based launcher for PT-1 Sales Order Automation.
 No third-party packages required -- Python stdlib only.
 
 Usage: C:\PyPortable\python.exe gui.py
-Then open http://localhost:5050 in the browser.
+  OR double-click Launch_PT1.bat on the desktop.
 """
 
 import http.server, threading, subprocess, sys, os, webbrowser
@@ -32,7 +32,8 @@ button:disabled{opacity:.38;cursor:not-allowed}
 #btn-reg{background:#2ecc71}
 #btn-unreg{background:#3498db}
 #btn-clear{margin-left:auto;background:transparent;color:#94a3b8;font-weight:400;
-           font-size:12px;padding:6px 12px;border:1px solid #3a3a4e;border-radius:5px}
+           font-size:12px;padding:6px 12px;border:1px solid #3a3a4e;border-radius:5px;cursor:pointer}
+#btn-clear:hover{color:#d4d4d8;border-color:#d4d4d8}
 #log{flex:1;background:#2a2a3d;border-radius:8px;padding:14px 16px;
      overflow-y:auto;font-family:Consolas,monospace;font-size:12px;
      line-height:1.65;white-space:pre-wrap;word-break:break-all}
@@ -49,14 +50,15 @@ button:disabled{opacity:.38;cursor:not-allowed}
 const log=document.getElementById('log'),status=document.getElementById('status');
 const bR=document.getElementById('btn-reg'),bU=document.getElementById('btn-unreg');
 let es=null;
-function setBusy(label,col){bR.disabled=bU.disabled=true;status.textContent='Running \u2014 '+label+'\u2026';status.style.color=col}
 function setIdle(){bR.disabled=bU.disabled=false;status.textContent='Idle';status.style.color='#94a3b8'}
 function cls(l){const s=l.toLowerCase();if(/error|failed|skip|warn/.test(s))return'err';if(/done|parsed|connected|complete/.test(s))return'ok';if(/^={3}|^-{3}/.test(l.trim()))return'head';return''}
 function line(txt,c){const s=document.createElement('span');s.className=c||cls(txt);s.textContent=txt+'\n';log.appendChild(s);log.scrollTop=log.scrollHeight}
 function run(server){
   const label=server==='official'?'Registered':'Unregistered';
   const col=server==='official'?'#2ecc71':'#3498db';
-  setBusy(label,col);
+  bR.disabled=bU.disabled=true;
+  status.textContent='Running \u2014 '+label+'\u2026';
+  status.style.color=col;
   log.innerHTML='';
   line('='.repeat(56),'head');
   line('  Starting '+label+' run  ('+server+' server)','head');
@@ -95,6 +97,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.send_header("Content-Type", "text/event-stream")
                     self.end_headers()
                     self.wfile.write(b"event: done\ndata: busy\n\n")
+                    self.wfile.flush()
                     return
                 _running = True
 
@@ -126,10 +129,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
 
 
+# ThreadingHTTPServer handles each request in its own thread --
+# critical so /stream doesn't block the page from loading.
+class ThreadedServer(http.server.ThreadingHTTPServer):
+    pass
+
+
 if __name__ == "__main__":
-    srv = http.server.HTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Open http://localhost:{PORT} in your browser  |  Ctrl+C to stop")
-    threading.Timer(0.8, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
+    srv = ThreadedServer(("127.0.0.1", PORT), Handler)
+    threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
+    print(f"PT-1 GUI running at http://localhost:{PORT}  |  Ctrl+C to stop")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
