@@ -238,9 +238,7 @@ function doNext(){
 function doStop(){
     if(!confirm('Stop the current run? The ERP may be left mid-fill.')) return;
     post('/stop',function(s){
-        if(timer){clearInterval(timer);timer=null;}
-        appendLine('Run stopped by user.','err');
-        setIdle();
+        appendLine('Stopping...','err');
     });
 }
 function doPause(){
