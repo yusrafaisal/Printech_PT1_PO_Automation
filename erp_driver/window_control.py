@@ -22,7 +22,7 @@ class ERPWindowError(Exception):
     pass
 
 
-def connect(server="unofficial", timeout=30):
+def connect(server="unofficial", timeout=60):
     """
     Connects to the running ERP instance for the given server.
     Retries for up to `timeout` seconds so the user has time to switch to
@@ -46,8 +46,8 @@ def connect(server="unofficial", timeout=30):
         except Exception:
             attempt += 1
             remaining = int(deadline - time.time())
-            if remaining > 0:
-                print(f"  Waiting for {label} window... ({remaining}s remaining)")
+            if remaining > 0 and attempt % 4 == 1:
+                print(f"  Please switch to the {label} window... ({remaining}s remaining)")
             time.sleep(3)
     raise ERPWindowError(
         f"Could not connect to ERP window ({server}) after {timeout}s. "
@@ -61,7 +61,7 @@ def enforce_known_window_state(win):
         win.maximize()
         time.sleep(0.3)
     except Exception as e:
-        raise ERPWindowError(f"Could not maximize window: {e}")
+        print(f"  Warning: could not maximize window ({e}) -- continuing anyway")
 
 
 def focus_erp(win):

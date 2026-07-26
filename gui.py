@@ -12,7 +12,7 @@ Endpoints:
   POST /resume    -> resume from pause
 """
 
-import http.server, threading, sys, os, webbrowser, json, time
+import http.server, threading, sys, os, webbrowser, json, time, ctypes
 
 PORT = 5050
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +30,7 @@ _paused         = False   # True = user hit Pause, orchestrator will wait before
 _pause_event    = threading.Event()
 _pause_event.set()        # not paused by default
 _stop_event     = threading.Event()  # set = stop requested
+_run_thread_ref = None                # reference to running thread for force-kill
 
 def _append(text, cls=""):
     with _lock:
@@ -292,7 +293,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _running = True
                 _done    = False
                 _log     = []
-            threading.Thread(target=_run_thread, args=(server,), daemon=True).start()
+            t = threading.Thread(target=_run_thread, args=(server,), daemon=True)
+            global _run_thread_ref
+            _run_thread_ref = t
+            t.start()
             self._send(200, "text/plain", b"ok")
 
         elif self.path == "/proceed":
