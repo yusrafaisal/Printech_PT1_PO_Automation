@@ -162,7 +162,6 @@ button:disabled{opacity:.35;cursor:not-allowed}
   <button id="btn-unreg" onclick="doRun('unofficial')">&#9654; Run Unregistered</button>
   <button id="btn-next"  onclick="doNext()">Next / Discard</button>
   <button id="btn-pause" onclick="doPause()" disabled>⏸ Pause</button>
-  <button id="btn-stop"  onclick="doStop()"  disabled style="background:#e74c3c">■ Stop</button>
   <button id="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear log</button>
 </div>
 <div id="log"></div>
@@ -181,7 +180,6 @@ function appendLine(txt,cls){
 function setIdle(){
     el('btn-reg').disabled=el('btn-unreg').disabled=false;
     el('btn-pause').disabled=true;
-    el('btn-stop').disabled=true;
     el('btn-next').style.display='none';
     el('status').textContent='Idle';el('status').style.color='#94a3b8';
     waiting=false;paused=false;
@@ -221,7 +219,6 @@ function doRun(server){
     var col=(server==='official')?'#2ecc71':'#3498db';
     el('btn-reg').disabled=el('btn-unreg').disabled=true;
     el('btn-pause').disabled=false;
-    el('btn-stop').disabled=false;
     el('status').textContent='Running - '+label;el('status').style.color=col;
     el('log').innerHTML='';offset=0;waiting=false;paused=false;
     appendLine('========================================================','head');
@@ -236,12 +233,6 @@ function doNext(){
     el('btn-next').style.display='none';
     waiting=false;
     post('/proceed');
-}
-function doStop(){
-    if(!confirm('Stop the current run? The ERP may be left mid-fill.')) return;
-    post('/stop',function(s){
-        appendLine('Stopping...','err');
-    });
 }
 function doPause(){
     if(!paused){
