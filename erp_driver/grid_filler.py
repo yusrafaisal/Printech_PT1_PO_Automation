@@ -127,7 +127,7 @@ def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
         if not quantity_kgs:
             raise GridFillError("Clipboard empty after 3 attempts reading Quantity Kgs cell.")
 
-        time.sleep(0.4)
+        time.sleep(0.8)
 
         # --- Fill Schedule Date Quantity field ---
         mouse.click(button="left", coords=sched_qty_coord)

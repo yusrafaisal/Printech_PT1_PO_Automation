@@ -32,6 +32,23 @@ _pause_event.set()        # not paused by default
 _stop_event     = threading.Event()  # set = stop requested
 _run_thread_ref = None                # reference to running thread for force-kill
 
+def _reset_runtime_state_locked(clear_log=False):
+    global _running, _done, _waiting, _pause_msg, _paused, _run_thread_ref
+    _running = False
+    _done = True
+    _waiting = False
+    _pause_msg = ""
+    _paused = False
+    _run_thread_ref = None
+    if clear_log:
+        _log.clear()
+
+def _reset_runtime_state(clear_log=False):
+    with _lock:
+        _reset_runtime_state_locked(clear_log=clear_log)
+    _proceed_event.set()
+    _pause_event.set()
+
 def _append(text, cls=""):
     with _lock:
         _log.append({"text": text, "cls": cls})
@@ -131,13 +148,7 @@ def _run_thread(server):
     except Exception as e:
         _append("THREAD ERROR: " + str(e), "err")
     finally:
-        with _lock:
-            _running = False
-            _done    = True
-            _paused  = False
-            _run_thread_ref = None
-        _proceed_event.set()   # unblock any stuck pause
-        _pause_event.set()     # unblock any stuck pause-check
+        _reset_runtime_state()
 
 
 # ── HTML ──────────────────────────────────────────────────────────────────────
@@ -208,6 +219,11 @@ function post(url,cb){
 function poll(){
     var xhr=new XMLHttpRequest();
     xhr.open('GET','/logs?offset='+offset,true);
+    xhr.onerror=function(){
+        if(timer){clearInterval(timer);timer=null;}
+        appendLine('Lost connection to the GUI backend. Restart the server, then click Run again.','err');
+        setIdle();
+    };
     xhr.onreadystatechange=function(){
         if(xhr.readyState===4&&xhr.status===200){
             var data=JSON.parse(xhr.responseText);
@@ -224,6 +240,10 @@ function poll(){
                 waiting=false;
             }
             if(data.done){clearInterval(timer);timer=null;setIdle();}
+        } else if(xhr.readyState===4&&xhr.status!==200){
+            if(timer){clearInterval(timer);timer=null;}
+            appendLine('Lost connection to the GUI backend. Restart the server, then click Run again.','err');
+            setIdle();
         }
     };
     xhr.send();
@@ -300,9 +320,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             server = "official" if "server=official" in self.path else "unofficial"
             with _lock:
                 if _running and (_run_thread_ref is None or not _run_thread_ref.is_alive()):
-                    _running = False
-                    _done = True
-                    _run_thread_ref = None
+                    _reset_runtime_state_locked()
                 if _running:
                     self._send(409, "text/plain", b"busy"); return
                 _running = True
