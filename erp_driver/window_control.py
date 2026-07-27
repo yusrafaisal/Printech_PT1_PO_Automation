@@ -9,7 +9,7 @@ Two servers:
 """
 
 import time
-from pywinauto import Application
+from pywinauto import Application, Desktop
 
 
 WINDOW_TITLE_PATTERNS = {
@@ -39,6 +39,17 @@ def connect(server="unofficial", timeout=60):
     attempt  = 0
     while time.time() < deadline:
         try:
+            desktop = Desktop(backend="uia")
+            matches = desktop.windows(title_re=pattern, visible_only=False)
+            if matches:
+                win = matches[0]
+                try:
+                    app = win.app()
+                except Exception:
+                    app = Application(backend="uia").connect(handle=win.handle)
+                print(f"  ERP window found.")
+                return app, win
+
             app = Application(backend="uia").connect(title_re=pattern, visible_only=False)
             win = app.window(title_re=pattern)
             print(f"  ERP window found.")
@@ -51,7 +62,7 @@ def connect(server="unofficial", timeout=60):
             time.sleep(3)
     raise ERPWindowError(
         f"Could not connect to ERP window ({server}) after {timeout}s. "
-        f"Make sure {label} is open and try again."
+        f"Make sure {label} is open and try again. If it is open, the UIA title may not match the expected pattern."
     )
 
 
