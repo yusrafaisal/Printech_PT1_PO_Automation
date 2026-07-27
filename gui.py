@@ -90,7 +90,7 @@ class _LogWriter:
     def flush(self): pass
 
 def _run_thread(server):
-    global _running, _done, _log, _paused
+    global _running, _done, _log, _paused, _run_thread_ref
     import io, contextlib
 
     # Reset pause state
@@ -135,6 +135,7 @@ def _run_thread(server):
             _running = False
             _done    = True
             _paused  = False
+            _run_thread_ref = None
         _proceed_event.set()   # unblock any stuck pause
         _pause_event.set()     # unblock any stuck pause-check
 
@@ -293,18 +294,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        global _running, _done, _log, _paused
+        global _running, _done, _log, _paused, _run_thread_ref
 
         if self.path.startswith("/start"):
             server = "official" if "server=official" in self.path else "unofficial"
             with _lock:
+                if _running and (_run_thread_ref is None or not _run_thread_ref.is_alive()):
+                    _running = False
+                    _done = True
+                    _run_thread_ref = None
                 if _running:
                     self._send(409, "text/plain", b"busy"); return
                 _running = True
                 _done    = False
                 _log     = []
             t = threading.Thread(target=_run_thread, args=(server,), daemon=True)
-            global _run_thread_ref
             _run_thread_ref = t
             t.start()
             self._send(200, "text/plain", b"ok")
