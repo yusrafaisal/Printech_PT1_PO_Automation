@@ -175,11 +175,11 @@ def run(server):
         orders = scan_inbox(INBOX_DIR, CONFIG_PATH, server=server)
     except IngestError as e:
         print(f"INGEST ERROR: {e}")
-        sys.exit(1)
+        return
 
     if not orders:
         print("No pending PDFs found. Nothing to do.")
-        sys.exit(0)
+        return
 
     print(f"Found {len(orders)} pending order(s).")
 
@@ -190,7 +190,7 @@ def run(server):
         print("Connected and maximized.")
     except window_control.ERPWindowError as e:
         print(f"ERP CONNECTION ERROR: {e}")
-        sys.exit(1)
+        return
 
     for idx, order in enumerate(orders):
         print(f"\n{'='*60}")

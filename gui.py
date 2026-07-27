@@ -102,9 +102,20 @@ def _run_thread(server):
 
     writer = _LogWriter()
     try:
-        import importlib
+        import importlib, sys
+
+        # Reload all project modules so previous run state is fully cleared
+        for mod_name in ['window_control', 'field_filler', 'grid_filler',
+                         'item_picker', 'ingest', 'orchestrator']:
+            mod_path = 'erp_driver.' + mod_name if mod_name in ['window_control','field_filler','grid_filler','item_picker'] else mod_name
+            # try both import paths
+            for name in [mod_name, 'erp_driver.' + mod_name]:
+                if name in sys.modules:
+                    try: importlib.reload(sys.modules[name])
+                    except Exception: pass
+
         import orchestrator as orc
-        importlib.reload(orc)  # fresh state every run
+        importlib.reload(orc)
         orc._pause = gui_pause
         orc._check_pause = gui_check_pause
 
