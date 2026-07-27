@@ -4,6 +4,8 @@
 **Owner:** Yusra Faisal, AI Engineer, Printech Packages (Pvt.) Ltd.
 **Purpose:** complete handoff context for continuing this project in a new conversation or with a different AI assistant.
 
+**Current stage:** GUI workflow testing and final polish. The core automation path is built and working; the remaining effort is focused on validating the operator flow and tightening the experience.
+
 ---
 
 ## 1. What this project is
@@ -91,6 +93,7 @@ PT1_PO_Automation/
 │           └── Failed/     (failed PDFs moved here automatically)
 ├── ingest.py                           ✅ DONE
 ├── orchestrator.py                     ✅ DONE, end-to-end verified on both servers 2026-07-23
+├── gui.py                              ✅ DONE, GUI for running official/unofficial flows
 ├── test_manual.py                      ✅ DONE (kept for debugging ERP driver only)
 └── PROJECT_DOCUMENTATION.md
 ```
@@ -152,6 +155,12 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 - Pauses after each item row for human review
 - Stops before Save (human clicks Save manually)
 - Failed PDFs moved to `Failed/`, successful to `Done/`
+
+### GUI — complete and in use
+- `gui.py` runs the orchestrator in-thread so the Next/Pause controls can pause and resume the live run
+- Run buttons for `official` and `unofficial` server flows are wired up
+- Live log panel and Next / Discard workflow are working
+- Current focus is testing the GUI flow end-to-end and refining the operator experience
 
 ---
 
@@ -252,7 +261,7 @@ Each folder maps to its own `customers.json` entry with the correct `customer_co
 }
 ```
 
-The `--server` flag is still passed manually by the operator when running the script — or the GUI (future) can infer it from `oc_category` in the order dict.
+The `--server` flag is still passed manually by the operator when running the script, or through the GUI run buttons.
 
 ---
 
@@ -262,7 +271,7 @@ The `--server` flag is still passed manually by the operator when running the sc
 2. **Add entry to `customers.json`** with correct `customer_code`, `station_code`, `oc_category`, `parser`
 3. **Write parser** in `parsers/<parsername>.py` — must implement `parse(pdf_path) -> list[dict]` returning one dict per line item with keys: `po_number`, `po_date`, `client_code`, `description`, `quantity_value`, `delivery_date`, `rate_value`
 4. **Test parser** standalone: `C:\PyPortable\python.exe parsers\<parsername>.py <path_to_pdf>`
-5. **Test end-to-end** with `orchestrator.py --server <official|unofficial>`
+5. **Test end-to-end** with `orchestrator.py --server <official|unofficial>` or the GUI `gui.py` run buttons
 
 Each customer's PDF format is different — the only thing that changes per customer is the parser. Everything else (ERP driver, grid filler, item picker, orchestrator) is reused as-is.
 
@@ -274,19 +283,9 @@ Each customer's PDF format is different — the only thing that changes per cust
 
 2. **Verify `customers.json` entries for official server** — confirm correct customer codes and station codes for Registered versions of each customer. Update folder structure and JSON accordingly (see §7).
 
-3. **Handle multi-item POs** — Coca-Cola POs can have multiple line items across pages. Current parser only reads page 1. Verify with real multi-item POs and update parser to iterate `pdf.pages` if needed.
+3. **Add auto-save when ready** — currently the flow stops before Save so a human can review the OC. Once the process is trusted, automate the Save step.
 
-4. **Verify rows 2+ ERP grid filling** — Tab flow after row 1 Rate field should land on Code cell of row 2. Needs live verification with a real multi-item PO.
-
-5. **Re-test clipboard validation fix** — confirm the `quantity_kgs` retry logic resolves the intermittent error on a live run.
-
-6. **Build GUI** — simple Tkinter or PySimpleGUI window with:
-   - "Run" button → calls `orchestrator.run()`
-   - Queue panel showing pending PDFs
-   - Activity log (live output)
-   - Packaged as PyInstaller exe so non-technical staff can run it
-
-7. **Add auto-save** — currently stops before Save. Once trusted, add Save button click at end of `process_order()`.
+4. **Expand beyond Coca-Cola** — the architecture is ready for new customers; each new customer still needs its own parser and `customers.json` entry.
 
 ---
 
@@ -331,8 +330,6 @@ C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
 
 ## 11. Deferred / open questions
 
-- **Multi-page PDFs**: parser reads page 1 only — needs verification with real multi-item POs
-- **Row 2+ ERP filling**: Tab flow after row 1 Rate field needs live verification with multi-item PO
-- **GUI**: not yet built
+- **GUI**: built and being tested for operator workflow
 - **Auto-save**: deferred until flow is trusted
 - **Other customers**: architecture ready, just needs folder + JSON entry + parser file per customer

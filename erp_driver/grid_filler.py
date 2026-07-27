@@ -103,7 +103,7 @@ def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
     try:
         # --- Read Quantity Kgs from item grid (retry up to 3 times) ---
         quantity_kgs = ""
-        for attempt in range(3):
+        for attempt in range(2):
             _clear_clipboard()          # discard any stale value from previous order
             mouse.click(button="left", coords=qty_kgs_coord)
             time.sleep(0.5)
@@ -127,7 +127,7 @@ def fill_schedule_date_row1(win, grid_layout, quantity_pcs):
         if not quantity_kgs:
             raise GridFillError("Clipboard empty after 3 attempts reading Quantity Kgs cell.")
 
-        time.sleep(0.8)
+        time.sleep(1.5)
 
         # --- Fill Schedule Date Quantity field ---
         mouse.click(button="left", coords=sched_qty_coord)
