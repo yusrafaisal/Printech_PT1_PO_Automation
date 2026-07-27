@@ -1,7 +1,7 @@
 """
 gui.py - PT-1 Sales Order Automation GUI
 Runs orchestrator in a thread (not subprocess) so _pause() can block on
-threading.Event signals from the HTTP endpoints.
+threading.Event signals from the HTTP endpoints.ok
 
 Endpoints:
   GET  /          -> HTML UI

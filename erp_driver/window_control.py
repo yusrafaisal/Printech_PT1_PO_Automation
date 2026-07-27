@@ -7,7 +7,7 @@ Two servers:
   unofficial : PT-1_Sales  (unregistered invoices)
   official   : PVT Sales   (registered invoices)
 
-Server is always 1920x1080. win.maximize() fills it correctly for every user.
+Server is always 1920x1080. win.maximize() fills it correctly for every user.ok
 """
 
 import time
