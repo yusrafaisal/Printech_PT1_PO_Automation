@@ -102,7 +102,9 @@ def _run_thread(server):
 
     writer = _LogWriter()
     try:
+        import importlib
         import orchestrator as orc
+        importlib.reload(orc)  # fresh state every run
         orc._pause = gui_pause
         orc._check_pause = gui_check_pause
 
