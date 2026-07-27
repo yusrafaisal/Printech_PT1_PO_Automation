@@ -277,7 +277,7 @@ Each customer's PDF format is different — the only thing that changes per cust
 
 ---
 
-## 9. Next steps (in priority order)
+## 9. Next steps (in priority order) update
 
 1. **Build parsers for remaining customers** — each new customer needs a parser file. Use `cocacola.py` as the reference implementation. Handle edge cases per customer (multi-page PDFs, different number formats, missing fields).
 
