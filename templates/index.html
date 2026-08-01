@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PT-1 PO Automation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f0f2f5; color: #222; }
+
+  header {
+    background: #1a3a5c; color: white; padding: 14px 24px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  header h1 { font-size: 1.2rem; font-weight: bold; }
+
+  .main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; height: calc(100vh - 56px); }
+
+  /* ── left panel ── */
+  .left { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+
+  .card { background: white; border-radius: 8px; padding: 14px; box-shadow: 0 1px 4px #0001; }
+  .card h2 { font-size: .85rem; font-weight: bold; color: #555; text-transform: uppercase; margin-bottom: 10px; }
+
+  .run-btns { display: flex; flex-direction: column; gap: 8px; }
+  .btn { padding: 10px 16px; border: none; border-radius: 6px; font-size: .95rem; font-weight: bold; cursor: pointer; width: 100%; text-align: left; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-reg   { background: #2F6EBA; color: white; }
+  .btn-unreg { background: #1A7A4A; color: white; }
+  .btn-sm    { background: #eee; color: #333; font-size: .8rem; font-weight: normal; padding: 6px 10px; border-radius: 5px; border: 1px solid #ccc; cursor: pointer; width: auto; }
+  .btn-sm:hover { background: #ddd; }
+  .btn-danger { background: #c0392b; color: white; }
+
+  .folder-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  /* ── tree ── */
+  .tree-wrap { flex: 1; overflow-y: auto; border: 1px solid #ddd; border-radius: 6px; background: #fafafa; padding: 8px; font-size: .82rem; }
+  .tree-customer { font-weight: bold; color: #1a3a5c; margin-top: 6px; }
+  .tree-tax { color: #555; margin-left: 12px; margin-top: 2px; }
+  .tree-file {
+    margin-left: 24px; margin-top: 2px; padding: 3px 6px;
+    border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  }
+  .tree-file:hover { background: #e8f0fe; }
+  .tree-file.selected { background: #d0e4ff; }
+  .tree-file .del-btn { color: #c0392b; font-size: .75rem; display: none; border: none; background: none; cursor: pointer; }
+  .tree-file:hover .del-btn { display: inline; }
+
+  .tree-actions { display: flex; gap: 6px; margin-top: 8px; }
+
+  /* ── upload modal ── */
+  .modal-bg { display: none; position: fixed; inset: 0; background: #0005; z-index: 100; align-items: center; justify-content: center; }
+  .modal-bg.open { display: flex; }
+  .modal { background: white; border-radius: 10px; padding: 24px; width: 400px; box-shadow: 0 4px 20px #0003; }
+  .modal h3 { margin-bottom: 14px; }
+  .modal select { width: 100%; padding: 8px; border-radius: 5px; border: 1px solid #ccc; margin-bottom: 12px; font-size: .9rem; }
+  .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal input[type=file] { width: 100%; margin-bottom: 12px; }
+
+  /* ── right panel: log ── */
+  .right { display: flex; flex-direction: column; }
+  .log-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .log-header h2 { font-size: .95rem; font-weight: bold; color: #333; }
+  #log {
+    flex: 1; background: #1e1e1e; color: #d4d4d4;
+    font-family: Consolas, monospace; font-size: .82rem;
+    padding: 12px; border-radius: 8px; overflow-y: auto;
+    white-space: pre-wrap; line-height: 1.6;
+  }
+  .log-ok   { color: #89d185; }
+  .log-warn { color: #e5c07b; }
+  .log-err  { color: #f48771; }
+
+  /* status bar */
+  #status-bar {
+    background: #1a3a5c; color: #adc8e8; font-size: .78rem;
+    padding: 4px 16px; position: fixed; bottom: 0; left: 0; right: 0;
+  }
+
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #fff4; border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; margin-right: 6px; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PT-1 Sales Order Automation</h1>
+  <span id="run-indicator" style="display:none"><span class="spinner"></span> Running...</span>
+</header>
+
+<div class="main">
+  <!-- LEFT -->
+  <div class="left">
+
+    <div class="card">
+      <h2>Process Orders</h2>
+      <div class="run-btns">
+        <button class="btn btn-reg" id="btn-reg" onclick="startRun('official')">▶ Run Registered (Official)</button>
+        <button class="btn btn-unreg" id="btn-unreg" onclick="startRun('unofficial')">▶ Run Unregistered (Unofficial)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Open Folder</h2>
+      <div class="folder-btns">
+        <button class="btn-sm" onclick="openFolder('todo')">📂 To Do</button>
+        <button class="btn-sm" onclick="openFolder('completed')">✅ Completed</button>
+        <button class="btn-sm" onclick="openFolder('failed')">❌ Failed</button>
+        <button class="btn-sm" onclick="openFolder('output')">📊 Output</button>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+      <h2>To Do — PDF Files</h2>
+      <div class="tree-wrap" id="tree">Loading...</div>
+      <div class="tree-actions">
+        <button class="btn-sm" onclick="showUpload()">⬆ Upload PDF</button>
+        <button class="btn-sm" onclick="refreshTree()">↻ Refresh</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right">
+    <div class="log-header">
+      <h2>Log</h2>
+      <button class="btn-sm" onclick="clearLog()">Clear</button>
+    </div>
+    <div id="log">Ready. Press a Run button to start.\n</div>
+  </div>
+</div>
+
+<div id="status-bar">Ready.</div>
+
+<!-- Upload Modal -->
+<div class="modal-bg" id="upload-modal">
+  <div class="modal">
+    <h3>Upload PDF(s)</h3>
+    <label style="font-size:.85rem;color:#555;">Select destination:</label>
+    <select id="dest-select"></select>
+    <input type="file" id="file-input" multiple accept=".pdf,.PDF">
+    <div class="modal-btns">
+      <button class="btn-sm" onclick="closeUpload()">Cancel</button>
+      <button class="btn btn-reg" style="width:auto;padding:7px 18px;" onclick="doUpload()">Upload</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── log helpers ───────────────────────────────────────────────────────────────
+const logEl = document.getElementById('log');
+
+function logLine(text, tag='') {
+  const span = document.createElement('span');
+  span.className = tag ? `log-${tag}` : '';
+  span.textContent = text + '\n';
+  logEl.appendChild(span);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function clearLog() { logEl.innerHTML = ''; }
+
+function setStatus(text) { document.getElementById('status-bar').textContent = text; }
+
+// ── run ───────────────────────────────────────────────────────────────────────
+let evtSource = null;
+
+function startRun(server) {
+  if (evtSource) return;
+  setBusy(true);
+  const label = server === 'official' ? 'Registered' : 'Unregistered';
+  logLine(`\n${'─'.repeat(52)}`, '');
+  logLine(`  ${label} Run  |  ${new Date().toLocaleDateString()}`, 'ok');
+  logLine('─'.repeat(52), '');
+
+  evtSource = new EventSource(`/api/run/${server}`);
+  evtSource.onmessage = (e) => {
+    if (e.data === '__DONE__') {
+      evtSource.close(); evtSource = null;
+      setBusy(false);
+      refreshTree();
+      return;
+    }
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.text) logLine(msg.text, msg.tag || '');
+    } catch {}
+  };
+  evtSource.onerror = () => {
+    logLine('Connection error.', 'err');
+    evtSource.close(); evtSource = null;
+    setBusy(false);
+  };
+}
+
+function setBusy(busy) {
+  document.getElementById('btn-reg').disabled = busy;
+  document.getElementById('btn-unreg').disabled = busy;
+  document.getElementById('run-indicator').style.display = busy ? 'inline' : 'none';
+  setStatus(busy ? 'Running...' : 'Ready.');
+}
+
+// ── tree ──────────────────────────────────────────────────────────────────────
+async function refreshTree() {
+  const tree = document.getElementById('tree');
+  const data = await fetch('/api/tree').then(r => r.json());
+  if (!data.length) { tree.innerHTML = '<em style="color:#999">No PDF files found.</em>'; return; }
+  tree.innerHTML = '';
+  data.forEach(customer => {
+    const cd = document.createElement('div');
+    cd.className = 'tree-customer';
+    cd.textContent = '📁 ' + customer.name;
+    tree.appendChild(cd);
+    customer.children.forEach(tax => {
+      const td = document.createElement('div');
+      td.className = 'tree-tax';
+      td.textContent = '📂 ' + tax.name;
+      tree.appendChild(td);
+      tax.children.forEach(file => {
+        const fd = document.createElement('div');
+        fd.className = 'tree-file';
+        fd.innerHTML = `<span>📄 ${file.name}</span><button class="del-btn" onclick="deleteFile('${file.path.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}', this)">✕ Delete</button>`;
+        tree.appendChild(fd);
+      });
+    });
+  });
+}
+
+async function deleteFile(path, btn) {
+  const fname = path.split('\\').pop().split('/').pop();
+  if (!confirm(`Delete ${fname}?`)) return;
+  const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {method:'DELETE'});
+  if (r.ok) { logLine(`Deleted: ${fname}`, 'warn'); refreshTree(); }
+  else { logLine(`Delete failed: ${await r.text()}`, 'err'); }
+}
+
+// ── open folder ───────────────────────────────────────────────────────────────
+function openFolder(name) { fetch(`/api/open-folder?name=${name}`); }
+
+// ── upload modal ──────────────────────────────────────────────────────────────
+async function showUpload() {
+  const dests = await fetch('/api/destinations').then(r => r.json());
+  const sel = document.getElementById('dest-select');
+  sel.innerHTML = dests.map(d => `<option value="${d.path}">${d.label}</option>`).join('');
+  document.getElementById('file-input').value = '';
+  document.getElementById('upload-modal').classList.add('open');
+}
+
+function closeUpload() { document.getElementById('upload-modal').classList.remove('open'); }
+
+async function doUpload() {
+  const dest = document.getElementById('dest-select').value;
+  const files = document.getElementById('file-input').files;
+  if (!files.length) { alert('Please select at least one PDF.'); return; }
+  const fd = new FormData();
+  fd.append('dest', dest);
+  for (const f of files) fd.append('files', f);
+  const r = await fetch('/api/upload', {method:'POST', body: fd});
+  if (r.ok) {
+    const data = await r.json();
+    logLine(`Uploaded ${data.saved.length} file(s): ${data.saved.join(', ')}`, 'ok');
+    closeUpload(); refreshTree();
+  } else { logLine('Upload failed.', 'err'); }
+}
+
+// close modal on bg click
+document.getElementById('upload-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeUpload();
+});
+
+// ── init ──────────────────────────────────────────────────────────────────────
+refreshTree();
+</script>
+</body>
+</html>
