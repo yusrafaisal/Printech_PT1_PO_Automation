@@ -1,124 +1,86 @@
 """
-ingest.py
-Layer 1 (Ingestion) - scans PO_Inbox folder structure and returns a list
-of pending orders ready for processing.
+ingest.py — Layer 1.
+Scans PO_Inbox for PDFs matching the given tax_status subfolder.
+Returns list of dicts ready for parsing.
 
-Folder convention (standard customers):
-  PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO>.pdf
-
-Folder convention (location-map customers like COCA COLA):
-  PO_Inbox/COCA COLA/<Registered|Unregistered>/<PO>.pdf
-  (no customer code in folder name; code is resolved per line item at runtime)
+Folder convention:
+  PO_Inbox/<Customer Name> - <Customer Code>/Registered/<file>.pdf
+  PO_Inbox/<Customer Name> - <Customer Code>/Unregistered/<file>.pdf
 """
 
 import os
 import re
-import json
+
+# maps customer folder name to parser module name
+# extend this as new customers are added
+CUSTOMER_PARSER_MAP = {
+    "COCA COLA": "cocacola",
+    "NATIONAL FOODS": "nationalfoods",
+    # add more: "SOME CUSTOMER": "somecustomer"
+}
 
 
-class IngestError(Exception):
-    pass
+def _resolve_parser(customer_name: str) -> str:
+    """Match customer folder name to parser. Returns parser name or raises."""
+    name_up = customer_name.strip().upper()
+    # exact match first
+    if name_up in CUSTOMER_PARSER_MAP:
+        return CUSTOMER_PARSER_MAP[name_up]
+    # partial match fallback
+    for key, parser in CUSTOMER_PARSER_MAP.items():
+        if key in name_up or name_up in key:
+            return parser
+    raise ValueError(f"No parser found for customer: '{customer_name}'")
 
 
-def _load_customers(config_path="config/customers.json"):
-    with open(config_path) as f:
-        return json.load(f)
+def scan(po_inbox: str, tax_status: str) -> list[dict]:
+    """
+    tax_status: "Registered" | "Unregistered"
+    Returns list of:
+        {pdf_path, customer_name, customer_code, parser}
+    Skips Done/ and Failed/ subfolders.
+    """
+    results = []
 
+    if not os.path.isdir(po_inbox):
+        print(f"[ingest] PO_Inbox not found: {po_inbox}")
+        return results
 
-def scan_inbox(inbox_dir="PO_Inbox", config_path="config/customers.json", server="unofficial"):
-    customers = _load_customers(config_path)
-    orders = []
+    todo_dir = os.path.join(po_inbox, "To Do")
+    if not os.path.isdir(todo_dir):
+        print(f"[ingest] 'To Do' folder not found: {todo_dir}")
+        return results
 
-    if not os.path.isdir(inbox_dir):
-        raise IngestError(f"PO_Inbox directory not found: '{inbox_dir}'")
-
-    # official server -> Registered folder only
-    # unofficial server -> Un-Registered folder only
-    SERVER_FOLDER = {
-        "official":   "Registered",
-        "unofficial": "Un-Registered",
-    }
-    TAX_FOLDER_MAP = {
-        "registered":    "Registered",
-        "unregistered":  "Un-Registered",
-        "un-registered": "Un-Registered",
-        "un_registered": "Un-Registered",
-    }
-    allowed_category = SERVER_FOLDER.get(server, "Registered")
-
-    for customer_folder in sorted(os.listdir(inbox_dir)):
-        customer_path = os.path.join(inbox_dir, customer_folder)
+    for customer_folder in os.listdir(todo_dir):
+        customer_path = os.path.join(todo_dir, customer_folder)
         if not os.path.isdir(customer_path):
             continue
 
-        # Try location-map style first (exact match on folder name)
-        if customer_folder in customers and customers[customer_folder].get("uses_location_map"):
-            customer_name = customer_folder
-            config = customers[customer_name]
-            customer_code_from_folder = None  # resolved per item at runtime
-        else:
-            # Standard style: "Customer Name - Customer Code"
-            parts = re.split(r'\s*-\s*', customer_folder, maxsplit=1)
-            if len(parts) != 2:
-                print(f"  [SKIP] Unrecognised folder name: {customer_folder}")
+        # parse "Customer Name - CustomerCode" from folder name
+        parts = re.split(r'\s*-\s*', customer_folder, maxsplit=1)
+        customer_name = parts[0].strip()
+        customer_code = parts[1].strip() if len(parts) == 2 else ""
+
+        # find the matching tax_status subfolder
+        tax_folder = os.path.join(customer_path, tax_status)
+        if not os.path.isdir(tax_folder):
+            continue
+
+        try:
+            parser = _resolve_parser(customer_name)
+        except ValueError as e:
+            print(f"[ingest] SKIP {customer_folder}: {e}")
+            continue
+
+        for fname in os.listdir(tax_folder):
+            if not fname.lower().endswith(".pdf"):
                 continue
+            pdf_path = os.path.join(tax_folder, fname)
+            results.append({
+                "pdf_path":      pdf_path,
+                "customer_name": customer_name,
+                "customer_code": customer_code,
+                "parser":        parser,
+            })
 
-            customer_name = parts[0].strip()
-            customer_code_from_folder = parts[1].strip()
-
-            if customer_name not in customers:
-                print(f"  [SKIP] Customer '{customer_name}' not in customers.json")
-                continue
-
-            config = customers[customer_name]
-
-            if not config.get("uses_location_map") and config.get("customer_code") != customer_code_from_folder:
-                print(f"  [WARN] Customer code mismatch for '{customer_name}': "
-                      f"folder='{customer_code_from_folder}' config='{config['customer_code']}' -- using config")
-
-        for tax_folder in sorted(os.listdir(customer_path)):
-            tax_path = os.path.join(customer_path, tax_folder)
-            if not os.path.isdir(tax_path):
-                continue
-
-            oc_category = TAX_FOLDER_MAP.get(tax_folder.lower())
-            if not oc_category:
-                print(f"  [SKIP] Unknown tax subfolder: {tax_folder}")
-                continue
-            if oc_category != allowed_category:
-                continue  # wrong server -- skip this subfolder
-
-            for filename in sorted(os.listdir(tax_path)):
-                if not filename.lower().endswith(".pdf"):
-                    continue
-
-                pdf_path = os.path.join(tax_path, filename)
-
-                order = {
-                    "customer_name":       customer_name,
-                    "oc_category":         oc_category,
-                    "oc_type":             config["oc_type"],
-                    "rate_applied_option": config["rate_applied_option"],
-                    "unit_column":         config["unit_column"],
-                    "parser":              config["parser"],
-                    "uses_location_map":   config.get("uses_location_map", False),
-                    "pdf_path":            pdf_path,
-                    "po_filename":         filename,
-                }
-
-                if config.get("uses_location_map"):
-                    order["location_map_config"] = config["location_map_config"]
-                else:
-                    order["customer_code"] = config["customer_code"]
-                    order["station_code"]  = config["station_code"]
-
-                orders.append(order)
-
-    return orders
-
-
-if __name__ == "__main__":
-    orders = scan_inbox()
-    print(f"Found {len(orders)} pending order(s):\n")
-    for o in orders:
-        print(f"  {o['customer_name']} | {o['oc_category']} | {o['po_filename']}")
+    return results

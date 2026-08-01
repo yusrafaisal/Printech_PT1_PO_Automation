@@ -1,237 +1,127 @@
 """
-orchestrator.py
-Layer 5 (Orchestrator) - ties all layers together into one automated flow.ok
+orchestrator.py — Layer 5.
+Scans PO_Inbox, parses PDFs, writes daily Excel output.
+No ERP interaction in this version.
 
 Usage:
-    C:\\PyPortable\\python.exe orchestrator.py --server unofficial
-    C:\\PyPortable\\python.exe orchestrator.py --server official
-
-Flow per PDF:
-  - For standard customers: one OC per PDF (all items go into grid rows)
-  - For location-map customers (e.g. COCA COLA): one OC per line item,
-    customer code resolved from location column via cocacola_location_map.json
-    Each OC pauses for human save before moving to the next item.
+    python orchestrator.py --server official
+    python orchestrator.py --server unofficial
 """
 
-import os
-import sys
-import json
-import shutil
 import argparse
 import importlib
+import os
+import shutil
+import traceback
+from datetime import date
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ingest
+from excel_writer import write_excel
 
-from ingest import scan_inbox, IngestError
-from erp_driver import window_control, field_filler, grid_filler, item_picker
-
-
-INBOX_DIR      = "PO_Inbox"
-CONFIG_PATH    = "config/customers.json"
-FIELD_MAP_PATHS = {
-    "unofficial": "config/erp_field_map.json",
-    "official":   "config/erp_field_map_official.json",
-}
-GRID_LAYOUT_PATHS = {
-    "unofficial": "config/grid_layout_unofficial.json",
-    "official":   "config/grid_layout_official.json",
-}
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-def _load_parser(parser_name):
-    try:
-        return importlib.import_module(f"parsers.{parser_name}")
-    except ImportError as e:
-        raise RuntimeError(f"Parser 'parsers/{parser_name}.py' not found: {e}")
+def _check_pause():
+    """No-op for terminal runs. GUI monkey-patches this after reload."""
+    pass
 
 
-def _move_pdf(pdf_path, status):
-    folder = os.path.dirname(pdf_path)
-    dest_dir = os.path.join(folder, status)
-    os.makedirs(dest_dir, exist_ok=True)
-    shutil.move(pdf_path, os.path.join(dest_dir, os.path.basename(pdf_path)))
-    print(f"  PDF moved to {status}/")
+def run(server: str, pause_check=None) -> tuple[int, int]:
+    """
+    Main entry point.
+    Returns (success_count, fail_count).
+    """
+    global _check_pause
+    if pause_check:
+        _check_pause = pause_check
 
+    assert server in ("official", "unofficial"), f"Unknown server: {server}"
 
-def _pause(msg):
-    input(f"\n>>> {msg}\n>>> Press Enter to continue...")
+    # determine which tax status folder to scan
+    tax_status = "Registered" if server == "official" else "Unregistered"
 
+    print(f"[orchestrator] Starting — server={server}, tax_status={tax_status}")
 
-def _fill_single_oc(win, field_map, grid_layout, order_data, item, order, server):
-    """Fill header + row 1 for one line item. Does not save."""
-    window_control.focus_erp(win)   # always re-focus before touching ERP
-    window_control.start_new_order(win, field_map)
-    field_filler.fill_top_section(win, field_map, grid_layout, order_data, server)
+    # ── ingest ───────────────────────────────────────────────────────────────
+    po_inbox = os.path.join(BASE_DIR, "PO_Inbox")
+    pdf_list = ingest.scan(po_inbox, tax_status=tax_status)
 
-    print(f"    Customer : {order_data['customer_code']} | Location: {item.get('location', '-')}")
-    print(f"    PO#: {order_data['customer_po_number']}  Date: {order_data['customer_po_date']}")
-    print(f"    Item: {item['client_code']} — {item['description']}")
-    print(f"    Qty: {item['quantity_value']:,}  Rate: {item['rate_value']}")
+    if not pdf_list:
+        print("[orchestrator] No PDFs found.")
+        return 0, 0
 
-    item_picker.pick_item(win, grid_layout, row_number=1, client_code=item["client_code"])
-    grid_filler.fill_item_row(
-        win, grid_layout,
-        row_number=1,
-        rate_applied_option=order["rate_applied_option"],
-        unit_column=order["unit_column"],
-        quantity_value=item["quantity_value"],
-        rate_value=item["rate_value"],
-    )
-    grid_filler.fill_schedule_date_row1(win, grid_layout, item["quantity_value"])
+    print(f"[orchestrator] Found {len(pdf_list)} PDF(s).")
 
+    # ── parse ────────────────────────────────────────────────────────────────
+    all_orders = []
+    failed_pdfs = []
 
-def process_order_location_map(win, field_map, grid_layout, order, items, server, location_map):
-    """One OC per line item. Customer code resolved from item location."""
-    total = len(items)
-    skipped = 0
-
-    for idx, item in enumerate(items):
-        loc_key = item.get("location", "").strip()
-        loc_data = location_map.get(server, {}).get(loc_key)
-
-        if not loc_data:
-            print(f"\n  [SKIP] Item {idx+1}/{total}: No mapping for location '{loc_key}' on {server} server.")
-            skipped += 1
-            continue
-
+    for entry in pdf_list:
         _check_pause()
-        print(f"\n  --- Item {idx+1}/{total} ---")
-
-        order_data = {
-            "oc_category":        order["oc_category"],
-            "oc_type":            order["oc_type"],
-            "station_code":       loc_data["station_code"],
-            "customer_code":      loc_data["customer_code"],
-            "customer_po_number": item["po_number"],
-            "delivery_date":      item["delivery_date"],
-            "customer_po_date":   item["po_date"],
-        }
-
-        _fill_single_oc(win, field_map, grid_layout, order_data, item, order, server)
-
-        print(f"\n  *** REVIEW AND SAVE MANUALLY ***")
-        if idx < total - 1:
-            _pause(f"Press Enter after saving item {idx+1} to continue to item {idx+2}...")
-        else:
-            _pause("Press Enter after saving the last item...")
-
-    done = total - skipped
-    print(f"\n  {done}/{total} item(s) processed ({skipped} skipped -- no location mapping).")
-
-
-def process_order_standard(win, field_map, grid_layout, order, items, server):
-    """Original flow: one OC, all items in grid rows."""
-    first = items[0]
-    order_data = {
-        "oc_category":        order["oc_category"],
-        "oc_type":            order["oc_type"],
-        "station_code":       order["station_code"],
-        "customer_code":      order["customer_code"],
-        "customer_po_number": first["po_number"],
-        "delivery_date":      first["delivery_date"],
-        "customer_po_date":   first["po_date"],
-    }
-
-    print("  Starting new order (Clear + New)...")
-    window_control.start_new_order(win, field_map)
-    print("  Filling top section...")
-    field_filler.fill_top_section(win, field_map, grid_layout, order_data, server)
-
-    for i, item in enumerate(items):
-        row_number = i + 1
-        print(f"\n  Row {row_number}: {item['client_code']} — {item['description']}")
-        print(f"    Qty: {item['quantity_value']:,}  Rate: {item['rate_value']}")
-
-        item_picker.pick_item(win, grid_layout, row_number=row_number, client_code=item["client_code"])
-        grid_filler.fill_item_row(
-            win, grid_layout,
-            row_number=row_number,
-            rate_applied_option=order["rate_applied_option"],
-            unit_column=order["unit_column"],
-            quantity_value=item["quantity_value"],
-            rate_value=item["rate_value"],
-        )
-
-        if row_number == 1:
-            grid_filler.fill_schedule_date_row1(win, grid_layout, item["quantity_value"])
-
-        print(f"  Row {row_number} filled.")
-        if i < len(items) - 1:
-            _pause(f"Check row {row_number}. Press Enter to fill row {row_number + 1}...")
-
-    print(f"\n  All {len(items)} row(s) filled.")
-    print("  *** REVIEW THE FORM AND CLICK SAVE MANUALLY ***")
-    _pause("Press Enter AFTER you have saved (or discarded) this order...")
-
-
-def run(server):
-    with open(FIELD_MAP_PATHS[server]) as f:
-        field_map = json.load(f)
-    with open(GRID_LAYOUT_PATHS[server]) as f:
-        grid_layout = json.load(f)
-
-    print(f"=== Scanning PO_Inbox [{server} server] ===")
-    try:
-        orders = scan_inbox(INBOX_DIR, CONFIG_PATH, server=server)
-    except IngestError as e:
-        print(f"INGEST ERROR: {e}")
-        return
-
-    if not orders:
-        print("No pending PDFs found. Nothing to do.")
-        return
-
-    print(f"Found {len(orders)} pending order(s).")
-
-    print(f"\n=== Connecting to ERP [{server}] ===")
-    try:
-        app, win = window_control.connect(server)
-        window_control.enforce_known_window_state(win)
-        print("Connected and maximized.")
-    except window_control.ERPWindowError as e:
-        print(f"ERP CONNECTION ERROR: {e}")
-        return
-
-    for idx, order in enumerate(orders):
-        print(f"\n{'='*60}")
-        print(f"Order {idx+1}/{len(orders)}: {order['po_filename']}")
-        print(f"  Customer : {order['customer_name']} | Category: {order['oc_category']}")
-        print(f"{'='*60}")
-
-        print("  Parsing PDF...")
-        try:
-            parser = _load_parser(order["parser"])
-            items = parser.parse(order["pdf_path"])
-            print(f"  Parsed {len(items)} line item(s).")
-        except Exception as e:
-            print(f"  PARSE ERROR: {e}")
-            _move_pdf(order["pdf_path"], "Failed")
-            continue
+        pdf_path      = entry["pdf_path"]
+        customer_name = entry["customer_name"]
+        parser_name   = entry["parser"]
 
         try:
-            if order.get("uses_location_map"):
-                with open(order["location_map_config"]) as f:
-                    location_map = json.load(f)
-                process_order_location_map(win, field_map, grid_layout, order, items, server, location_map)
-            else:
-                process_order_standard(win, field_map, grid_layout, order, items, server)
+            parser_mod = importlib.import_module(f"parsers.{parser_name}")
+            line_items = parser_mod.parse(pdf_path)
 
-            _move_pdf(order["pdf_path"], "Done")
-        except Exception as e:
-            print(f"  ERP ERROR: {e}")
-            _move_pdf(order["pdf_path"], "Failed")
+            for item in line_items:
+                item["customer_name"] = customer_name   # inject for customer lookup
+
+            all_orders.extend(line_items)
+            print(f"[OK] Parsed {os.path.basename(pdf_path)} → {len(line_items)} item(s)")
+
+        except Exception:
+            print(f"[FAIL] {os.path.basename(pdf_path)}\n{traceback.format_exc()}")
+            failed_pdfs.append(pdf_path)
+            _move_pdf(pdf_path, "Failed")
             continue
 
-    print(f"\n{'='*60}")
-    print("All orders processed.")
+        _move_pdf(pdf_path, "Completed")
+
+    if not all_orders:
+        print("[orchestrator] No orders parsed successfully.")
+        return 0, len(failed_pdfs)
+
+    # ── write excel ──────────────────────────────────────────────────────────
+    _check_pause()
+    try:
+        out_path = write_excel(all_orders, server=server, base_dir=BASE_DIR)
+        print(f"[orchestrator] Excel written: {out_path}")
+    except Exception:
+        print(f"[FAIL] Excel write failed:\n{traceback.format_exc()}")
+        return len(all_orders), len(failed_pdfs)
+
+    success = len(pdf_list) - len(failed_pdfs)
+    return success, len(failed_pdfs)
+
+
+def _move_pdf(pdf_path: str, subfolder: str):
+    """
+    Move PDF from PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
+                to PO_Inbox/Completed/<customer>/<tax_status>/file.pdf  (or Failed/)
+    """
+    # pdf_path: .../PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
+    tax_dir      = os.path.dirname(pdf_path)          # .../To Do/<customer>/<tax_status>
+    customer_dir = os.path.dirname(tax_dir)            # .../To Do/<customer>
+    customer_name = os.path.basename(customer_dir)
+    tax_status    = os.path.basename(tax_dir)
+    po_inbox      = os.path.dirname(os.path.dirname(customer_dir))  # .../PO_Inbox
+
+    dest_dir = os.path.join(po_inbox, subfolder, customer_name, tax_status)
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, os.path.basename(pdf_path))
+    if os.path.exists(dest):
+        base, ext = os.path.splitext(os.path.basename(pdf_path))
+        dest = os.path.join(dest_dir, f"{base}_{date.today().isoformat()}{ext}")
+    shutil.move(pdf_path, dest)
+    print(f"[move] {os.path.basename(pdf_path)} → {subfolder}/{customer_name}/{tax_status}/")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--server",
-        choices=["unofficial", "official"],
-        default="unofficial",
-    )
+    parser.add_argument("--server", required=True, choices=["official", "unofficial"])
     args = parser.parse_args()
-    run(args.server)
+    ok, fail = run(args.server)
+    print(f"\nDone. Success={ok}  Failed={fail}")

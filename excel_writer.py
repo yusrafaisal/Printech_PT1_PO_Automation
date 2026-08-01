@@ -1,0 +1,265 @@
+"""
+excel_writer.py — Layer 4.
+Builds daily Excel output from parsed order dicts.
+
+Customer resolution:
+  - Coca-Cola: uses cocacola_location_map.json keyed by order["location"]
+  - Others: fuzzy match folder name against customers.xlsx Title column
+
+New columns vs v1: Station Name, Customer Title, Client Code (raw)
+Coca-Cola: Rate Applied = "Pcs", qty → Quantity (Pcs), Quantity Kgs blank
+"""
+
+import json
+import os
+import re
+import pandas as pd
+import openpyxl
+from openpyxl.styles import PatternFill, Font, Alignment
+from datetime import date
+
+# ── column definitions ───────────────────────────────────────────────────────
+
+OFFICIAL_COLS = [
+    "ID", "Date", "OC Category", "OC Type",
+    "Station Code", "Station Name",
+    "Customer Code", "Customer Title",
+    "Customer P.O.#", "Customer PO Date.",
+    "Remarks",
+    "Client Code",           # raw from PDF
+    "Item Code", "Item",
+    "Rate Applied",
+    "Quantity Kgs", "Meters", "Quantity (Pcs)",
+    "Rate", "Amount",
+]
+
+UNOFFICIAL_COLS = [
+    "ID", "Date", "OC Category", "OC Type",
+    "Station Code", "Station Name",
+    "Customer Code", "Customer Title",
+    "Customer P.O.#", "Delivery Date", "Customer PO Date.",
+    "Remarks",
+    "Client Code",
+    "Item Code", "Item",
+    "Rate Applied",
+    "Quantity Kgs", "Meters", "Quantity (Pcs)",
+    "Rate", "Amount",
+]
+
+SERVER_DEFAULTS = {
+    "official":   {"OC Category": "Registered",   "OC Type": "Approved", "Station Code": 11},
+    "unofficial": {"OC Category": "Un-Registered", "OC Type": "Approved", "Station Code": 11},
+}
+
+RED_FILL    = PatternFill(start_color="FFCCCC", end_color="FFCCCC", fill_type="solid")
+HEADER_FILL = PatternFill(start_color="2F4F8F", end_color="2F4F8F", fill_type="solid")
+HEADER_FONT = Font(color="FFFFFF", bold=True, name="Arial", size=10)
+BODY_FONT   = Font(name="Arial", size=10)
+
+COL_WIDTHS = {
+    "ID": 6, "Date": 14, "OC Category": 14, "OC Type": 12,
+    "Station Code": 12, "Station Name": 22,
+    "Customer Code": 20, "Customer Title": 30,
+    "Customer P.O.#": 18, "Delivery Date": 14, "Customer PO Date.": 16,
+    "Remarks": 24, "Client Code": 16,
+    "Item Code": 16, "Item": 40, "Rate Applied": 12,
+    "Quantity Kgs": 14, "Meters": 10, "Quantity (Pcs)": 14,
+    "Rate": 12, "Amount": 14,
+}
+
+# customers whose customer_code is resolved per-order via their own map
+LOCATION_MAPPED_CUSTOMERS = {"COCA COLA"}
+
+
+def _load_item_master(path: str) -> dict:
+    """Returns {client_code: (ItemCode, Item)}"""
+    df = pd.read_excel(path, dtype=str).fillna("")
+    mapping = {}
+    for _, row in df.iterrows():
+        cc = row.get("Client_Code", "").strip()
+        if cc:
+            mapping[cc] = (row.get("ItemCode", "").strip(), row.get("Item", "").strip())
+    return mapping
+
+
+def _load_customer_master(path: str) -> tuple[dict, dict]:
+    """Returns ({title_upper: code}, {code: title})"""
+    df = pd.read_excel(path, dtype=str).fillna("")
+    by_title = {}
+    by_code  = {}
+    for _, row in df.iterrows():
+        title = row.get("Title", "").strip()
+        code  = row.get("Code",  "").strip()
+        if title and code:
+            by_title[title.upper()] = code
+            by_code[code] = title
+    return by_title, by_code
+
+
+def _load_area_codes(path: str) -> dict:
+    """Returns {code_int: area_name}"""
+    df = pd.read_excel(path, dtype=str).fillna("")
+    mapping = {}
+    for _, row in df.iterrows():
+        try:
+            code = int(str(row.get("AreaCode", "")).strip())
+            area = row.get("Area", "").strip()
+            if area:
+                mapping[code] = area
+        except ValueError:
+            continue
+    return mapping
+
+
+def _load_location_map(path: str) -> dict:
+    """Returns the full cocacola_location_map.json dict."""
+    with open(path, "r") as f:
+        return json.load(f)
+
+
+def _fuzzy_customer_match(name: str, by_title: dict) -> str:
+    name_up = name.strip().upper()
+    if name_up in by_title:
+        return by_title[name_up]
+    name_words = set(re.split(r'\W+', name_up)) - {""}
+    best_code, best_score = "", 0
+    for title, code in by_title.items():
+        score = len(name_words & (set(re.split(r'\W+', title)) - {""}))
+        if score > best_score:
+            best_score, best_code = score, code
+    return best_code if best_score > 0 else ""
+
+
+def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
+    today = date.today().isoformat()
+    label = "Registered" if server == "official" else "Unregistered"
+
+    server_folder = "Official Server-excels" if server == "official" else "Unofficial Server-excels"
+    item_map = _load_item_master(os.path.join(base_dir, server_folder, "item_master.xlsx"))
+    by_title, by_code = _load_customer_master(os.path.join(base_dir, server_folder, "customers.xlsx"))
+    area_map = _load_area_codes(os.path.join(base_dir, server_folder, "area_codes.xlsx"))
+
+    # load location-based maps (keyed by customer name upper)
+    loc_map_path = os.path.join(base_dir, "config", "cocacola_location_map.json")
+    coca_loc_map = _load_location_map(loc_map_path) if os.path.exists(loc_map_path) else {}
+
+    defaults = SERVER_DEFAULTS[server]
+    cols     = OFFICIAL_COLS if server == "official" else UNOFFICIAL_COLS
+
+    station_code = defaults["Station Code"]
+    station_name = area_map.get(station_code, "")
+
+    rows = []
+    missing_items = set()
+
+    for idx, order in enumerate(orders, start=1):
+        client_code = str(order.get("client_code", "")).strip()
+        item_match  = item_map.get(client_code)
+        item_code   = item_match[0] if item_match else ""
+        item_name   = item_match[1] if item_match else ""
+        if not item_match:
+            missing_items.add(client_code)
+
+        # ── customer resolution ──────────────────────────────────────────────
+        customer_name_up = order.get("customer_name", "").strip().upper()
+
+        if customer_name_up in LOCATION_MAPPED_CUSTOMERS:
+            # Coca-Cola: resolve by location field from the order
+            location = order.get("location", "").strip()
+            server_loc_map = coca_loc_map.get(server, {})
+            # find matching key (partial match on location keyword)
+            loc_entry = server_loc_map.get(location, None)
+            if loc_entry is None:
+                # try partial key match e.g. "Rahim" in "Rahim Yar Khan"
+                for key, entry in server_loc_map.items():
+                    if key.lower() in location.lower() or location.lower() in key.lower():
+                        loc_entry = entry
+                        break
+            customer_code  = loc_entry["customer_code"] if loc_entry else ""
+            customer_title = by_code.get(customer_code, "")
+        else:
+            customer_code  = _fuzzy_customer_match(order.get("customer_name", ""), by_title)
+            customer_title = by_code.get(customer_code, "")
+
+        # ── unit / quantity logic ────────────────────────────────────────────
+        unit = order.get("unit", "Kgs").strip().upper()
+        qty  = order.get("quantity_value", 0)
+        rate = order.get("rate_value", 0)
+
+        if unit in ("PC", "PCS"):
+            rate_applied  = "Pcs"
+            qty_kgs       = ""
+            qty_pcs       = qty
+        else:
+            rate_applied  = "Kgs"
+            qty_kgs       = qty
+            qty_pcs       = ""
+
+        amount = round(qty * rate, 2)
+
+        row = {
+            "ID":                idx,
+            "Date":              today,
+            "OC Category":       defaults["OC Category"],
+            "OC Type":           defaults["OC Type"],
+            "Station Code":      station_code,
+            "Station Name":      station_name,
+            "Customer Code":     customer_code,
+            "Customer Title":    customer_title,
+            "Customer P.O.#":    order.get("po_number", ""),
+            "Customer PO Date.": order.get("po_date", ""),
+            "Remarks":           order.get("remarks", ""),
+            "Client Code":       client_code,
+            "Item Code":         item_code,
+            "Item":              item_name,
+            "Rate Applied":      rate_applied,
+            "Quantity Kgs":      qty_kgs,
+            "Meters":            "",
+            "Quantity (Pcs)":    qty_pcs,
+            "Rate":              rate,
+            "Amount":            amount,
+            "_missing_item":     not bool(item_match),
+        }
+
+        if server == "unofficial":
+            row["Delivery Date"] = order.get("delivery_date", "")
+
+        rows.append(row)
+
+    # ── write xlsx ───────────────────────────────────────────────────────────
+    output_dir = os.path.join(base_dir, "Output")
+    os.makedirs(output_dir, exist_ok=True)
+    out_path = os.path.join(output_dir, f"{label}_{today}.xlsx")
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = label
+
+    for col_idx, col_name in enumerate(cols, start=1):
+        cell = ws.cell(row=1, column=col_idx, value=col_name)
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[1].height = 30
+
+    for row_idx, row in enumerate(rows, start=2):
+        is_missing = row.get("_missing_item", False)
+        for col_idx, col_name in enumerate(cols, start=1):
+            cell = ws.cell(row=row_idx, column=col_idx, value=row.get(col_name, ""))
+            cell.font = BODY_FONT
+            cell.alignment = Alignment(vertical="center")
+            if is_missing:
+                cell.fill = RED_FILL
+
+    for col_idx, col_name in enumerate(cols, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = \
+            COL_WIDTHS.get(col_name, 14)
+
+    ws.freeze_panes = "A2"
+    wb.save(out_path)
+
+    if missing_items:
+        print(f"[WARN] {len(missing_items)} client_code(s) had no item master match "
+              f"(rows flagged red): {missing_items}")
+    print(f"[OK] Written: {out_path}  ({len(rows)} rows)")
+    return out_path

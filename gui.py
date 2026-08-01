@@ -1,352 +1,371 @@
 """
-gui.py - PT-1 Sales Order Automation GUI
-Runs orchestrator in a thread (not subprocess) so _pause() can block on
-threading.Event signals from the HTTP endpoints.ok
-
-Endpoints:
-  GET  /          -> HTML UI
-  GET  /logs      -> poll for log lines
-  POST /start     -> start a run (server=official|unofficial)
-  POST /proceed   -> unblock current _pause() (Next button)
-  POST /pause     -> toggle pause (pauses before next item)
-  POST /resume    -> resume from pause
+gui.py — PT-1 PO Automation GUI.
+- Run Registered / Unregistered buttons with live log
+- Folder shortcuts: To Do, Completed, Failed, Output
+- Upload PDFs directly into To Do/<customer>/<tax_status>/
+- Open/delete files from To Do via file manager panel
 """
 
-import http.server, threading, sys, os, webbrowser, json, time, ctypes
+import importlib
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+import traceback
+import tkinter as tk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
+from datetime import date
 
-PORT = 5050
-BASE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, BASE)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PO_INBOX  = os.path.join(BASE_DIR, "PO_Inbox")
+TODO_DIR  = os.path.join(PO_INBOX, "To Do")
+COMP_DIR  = os.path.join(PO_INBOX, "Completed")
+FAIL_DIR  = os.path.join(PO_INBOX, "Failed")
+OUT_DIR   = os.path.join(BASE_DIR, "Output")
 
-# ── Shared state ──────────────────────────────────────────────────────────────
-_lock           = threading.Lock()
-_running        = False
-_log            = []
-_done           = True
-_waiting        = False   # True = orchestrator blocked at a _pause()
-_pause_msg      = ""      # message shown on Next button
-_proceed_event  = threading.Event()
-_paused         = False   # True = user hit Pause, orchestrator will wait before next item
-_pause_event    = threading.Event()
-_pause_event.set()        # not paused by default
-_stop_event     = threading.Event()  # set = stop requested
-_run_thread_ref = None                # reference to running thread for force-kill
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
 
-def _append(text, cls=""):
-    with _lock:
-        _log.append({"text": text, "cls": cls})
-
-def _classify(line):
-    s = line.lower()
-    if any(k in s for k in ("error","failed","skip")): return "err"
-    if "warn" in s: return "info"
-    if any(k in s for k in ("done","parsed","connected","complete","saved")): return "ok"
-    if line.strip().startswith("==="): return "head"
-    return ""
-
-# ── Pause / proceed hooks (called by orchestrator running in this process) ─────
-
-def gui_pause(msg):
-    """Called instead of input() — blocks until user clicks Next in GUI."""
-    global _waiting, _pause_msg
-    with _lock:
-        _waiting   = True
-        _pause_msg = msg
-    _proceed_event.clear()
-    _append(">>> " + msg + "  [click Next to continue]", "info")
-    _proceed_event.wait()          # block until /proceed is hit
-    with _lock:
-        _waiting   = False
-        _pause_msg = ""
-    # Re-focus ERP window so next clicks land on the right window
-    try:
-        import window_control as wc
-        # win is not directly accessible here; orchestrator will call focus via start_new_order
-        pass
-    except Exception:
-        pass
-
-def gui_check_pause():
-    """Called before each item — blocks if user has hit Pause."""
-    _pause_event.wait()            # blocks while paused
+import orchestrator as orc
 
 
-# ── Monkey-patch orchestrator's _pause before import ─────────────────────────
-import importlib, types
+def _open_folder(path: str):
+    os.makedirs(path, exist_ok=True)
+    subprocess.Popen(f'explorer "{path}"')
 
-def _load_orchestrator():
-    import orchestrator as orc
-    # Replace _pause with gui_pause
-    orc._pause = gui_pause
-    return orc
 
-# ── Run thread ────────────────────────────────────────────────────────────────
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("PT-1 PO Automation")
+        self.geometry("860x640")
+        self.resizable(True, True)
+        self._running = False
+        self._log_queue = queue.Queue()
+        self._build_ui()
+        self._refresh_tree()
+        self._poll_log()
 
-class _LogWriter:
-    """File-like object that captures print() output into _log."""
+    # ── UI build ──────────────────────────────────────────────────────────
+
+    def _build_ui(self):
+        # ── title ────────────────────────────────────────────────────────
+        tk.Label(self, text="PT-1 Sales Order Automation",
+                 font=("Arial", 14, "bold")).pack(anchor="w", padx=16, pady=(10, 4))
+
+        # ── run buttons ──────────────────────────────────────────────────
+        run_frame = tk.Frame(self)
+        run_frame.pack(fill=tk.X, padx=16, pady=2)
+
+        self._btn_reg = tk.Button(
+            run_frame, text="▶  Run Registered",
+            bg="#2F6EBA", fg="white", font=("Arial", 11, "bold"),
+            padx=12, pady=6, command=lambda: self._start_run("official"))
+        self._btn_reg.pack(side=tk.LEFT, padx=(0, 8))
+
+        self._btn_unreg = tk.Button(
+            run_frame, text="▶  Run Unregistered",
+            bg="#1A7A4A", fg="white", font=("Arial", 11, "bold"),
+            padx=12, pady=6, command=lambda: self._start_run("unofficial"))
+        self._btn_unreg.pack(side=tk.LEFT)
+
+        # ── folder shortcut buttons ───────────────────────────────────────
+        folder_frame = tk.LabelFrame(self, text="Open Folder", font=("Arial", 9))
+        folder_frame.pack(fill=tk.X, padx=16, pady=(6, 2))
+
+        for label, path in [
+            ("📂 To Do",    TODO_DIR),
+            ("✅ Completed", COMP_DIR),
+            ("❌ Failed",    FAIL_DIR),
+            ("📊 Output",   OUT_DIR),
+        ]:
+            tk.Button(folder_frame, text=label, font=("Arial", 9),
+                      padx=8, pady=3,
+                      command=lambda p=path: _open_folder(p)
+                      ).pack(side=tk.LEFT, padx=4, pady=4)
+
+        # ── main pane: left = file manager, right = log ───────────────────
+        pane = tk.PanedWindow(self, orient=tk.HORIZONTAL, sashwidth=5)
+        pane.pack(fill=tk.BOTH, expand=True, padx=16, pady=6)
+
+        # left: To Do file manager
+        left = tk.Frame(pane)
+        pane.add(left, minsize=260)
+
+        tk.Label(left, text="To Do — PDF Files", font=("Arial", 10, "bold"),
+                 anchor="w").pack(fill=tk.X)
+
+        tree_frame = tk.Frame(left)
+        tree_frame.pack(fill=tk.BOTH, expand=True)
+
+        self._tree = ttk.Treeview(tree_frame, show="tree", selectmode="browse")
+        vsb = ttk.Scrollbar(tree_frame, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=vsb.set)
+        vsb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._tree.pack(fill=tk.BOTH, expand=True)
+
+        btn_row = tk.Frame(left)
+        btn_row.pack(fill=tk.X, pady=2)
+
+        tk.Button(btn_row, text="⬆ Upload PDF", font=("Arial", 9),
+                  bg="#555", fg="white", padx=6,
+                  command=self._upload_pdf).pack(side=tk.LEFT, padx=(0, 4))
+
+        tk.Button(btn_row, text="🗑 Delete", font=("Arial", 9),
+                  bg="#8B0000", fg="white", padx=6,
+                  command=self._delete_selected).pack(side=tk.LEFT)
+
+        tk.Button(btn_row, text="↻ Refresh", font=("Arial", 9),
+                  padx=6, command=self._refresh_tree).pack(side=tk.RIGHT)
+
+        # right: log
+        right = tk.Frame(pane)
+        pane.add(right, minsize=380)
+
+        tk.Label(right, text="Log", font=("Arial", 10, "bold"),
+                 anchor="w").pack(fill=tk.X)
+
+        self._log = scrolledtext.ScrolledText(
+            right, state="disabled", font=("Consolas", 9),
+            bg="#1e1e1e", fg="#d4d4d4")
+        self._log.pack(fill=tk.BOTH, expand=True)
+        self._log.tag_config("err",  foreground="#f48771")
+        self._log.tag_config("ok",   foreground="#89d185")
+        self._log.tag_config("warn", foreground="#e5c07b")
+
+        # ── status bar ────────────────────────────────────────────────────
+        self._status_var = tk.StringVar(value="Ready.")
+        tk.Label(self, textvariable=self._status_var, font=("Arial", 9),
+                 anchor="w", relief=tk.SUNKEN).pack(fill=tk.X, padx=0, pady=0)
+
+    # ── tree (To Do file manager) ─────────────────────────────────────────
+
+    def _refresh_tree(self):
+        self._tree.delete(*self._tree.get_children())
+        if not os.path.isdir(TODO_DIR):
+            return
+        for customer in sorted(os.listdir(TODO_DIR)):
+            cust_path = os.path.join(TODO_DIR, customer)
+            if not os.path.isdir(cust_path):
+                continue
+            cust_node = self._tree.insert("", "end", text=f"📁 {customer}",
+                                          values=[cust_path], open=True)
+            for tax in sorted(os.listdir(cust_path)):
+                tax_path = os.path.join(cust_path, tax)
+                if not os.path.isdir(tax_path):
+                    continue
+                tax_node = self._tree.insert(cust_node, "end",
+                                             text=f"  📂 {tax}",
+                                             values=[tax_path], open=True)
+                for fname in sorted(os.listdir(tax_path)):
+                    if fname.lower().endswith(".pdf"):
+                        fpath = os.path.join(tax_path, fname)
+                        self._tree.insert(tax_node, "end",
+                                          text=f"    📄 {fname}",
+                                          values=[fpath])
+
+    def _selected_path(self) -> str | None:
+        sel = self._tree.selection()
+        if not sel:
+            return None
+        return self._tree.item(sel[0], "values")[0]
+
+    def _upload_pdf(self):
+        """Let user pick customer + tax status, then copy PDFs in."""
+        # collect available customer/tax combos
+        combos = []
+        if os.path.isdir(TODO_DIR):
+            for customer in sorted(os.listdir(TODO_DIR)):
+                cust_path = os.path.join(TODO_DIR, customer)
+                if not os.path.isdir(cust_path):
+                    continue
+                for tax in sorted(os.listdir(cust_path)):
+                    tax_path = os.path.join(cust_path, tax)
+                    if os.path.isdir(tax_path):
+                        combos.append((f"{customer} / {tax}", tax_path))
+
+        if not combos:
+            messagebox.showinfo("No folders",
+                "No customer folders found in To Do.\n"
+                "Create them first (e.g. To Do/COCA COLA/Registered/).")
+            return
+
+        # picker dialog
+        dlg = tk.Toplevel(self)
+        dlg.title("Upload PDF — Select Destination")
+        dlg.geometry("360x200")
+        dlg.grab_set()
+
+        tk.Label(dlg, text="Select destination folder:",
+                 font=("Arial", 10)).pack(pady=(12, 4))
+
+        var = tk.StringVar(value=combos[0][0])
+        combo_map = {label: path for label, path in combos}
+
+        cb = ttk.Combobox(dlg, textvariable=var, state="readonly",
+                          values=[c[0] for c in combos], width=40)
+        cb.pack(pady=4)
+
+        def _do_upload():
+            dest_dir = combo_map[var.get()]
+            files = filedialog.askopenfilenames(
+                title="Select PDF(s)", initialdir=dest_dir,
+                filetypes=[("PDF files", "*.pdf *.PDF")])
+            if files:
+                for f in files:
+                    shutil.copy2(f, os.path.join(dest_dir, os.path.basename(f)))
+                self._refresh_tree()
+                self._log_write(f"Uploaded {len(files)} file(s) → {var.get()}\n", "ok")
+            dlg.destroy()
+
+        tk.Button(dlg, text="Browse & Upload", bg="#2F6EBA", fg="white",
+                  font=("Arial", 10), command=_do_upload).pack(pady=10)
+
+    def _delete_selected(self):
+        path = self._selected_path()
+        if not path or not os.path.isfile(path):
+            messagebox.showinfo("Select a file", "Please select a PDF file to delete.")
+            return
+        if messagebox.askyesno("Confirm Delete",
+                               f"Delete {os.path.basename(path)}?"):
+            os.remove(path)
+            self._refresh_tree()
+            self._log_write(f"Deleted: {os.path.basename(path)}\n", "warn")
+
+    # ── run logic ─────────────────────────────────────────────────────────
+
+    def _start_run(self, server: str):
+        if self._running:
+            messagebox.showwarning("Busy", "A run is already in progress.")
+            return
+        self._running = True
+        self._set_buttons(False)
+        label = "Registered" if server == "official" else "Unregistered"
+        self._status_var.set(f"Running {label}…")
+        self._log_write(f"\n{'─'*50}\n  {label} Run  |  {date.today()}\n{'─'*50}\n", "ok")
+        threading.Thread(target=self._run_thread, args=(server,), daemon=True).start()
+
+    def _run_thread(self, server: str):
+        try:
+            import excel_writer
+            importlib.reload(excel_writer)
+            importlib.reload(orc)
+        except Exception:
+            self._log_queue.put(("err", traceback.format_exc()))
+
+        orig_stdout = sys.stdout
+        sys.stdout = _QueueWriter(self._log_queue)
+        try:
+            ok, fail = orc.run(server)
+            tag = "ok" if fail == 0 else "warn"
+            summary = f"Completed: {ok} PO(s) processed successfully" + (f", {fail} failed." if fail else ".")
+            self._log_queue.put((tag, f"\n{summary}\n"))
+            label = "Registered" if server == "official" else "Unregistered"
+            self._log_queue.put(("status", f"Done — {ok} PO(s) processed  |  Output/{label}_{date.today()}.xlsx  |  {fail} failed"))
+        except Exception:
+            self._log_queue.put(("err", traceback.format_exc()))
+            self._log_queue.put(("status", "Run failed — see log above."))
+        finally:
+            sys.stdout = orig_stdout
+            self._log_queue.put(("done", ""))
+
+    # ── log / poll ────────────────────────────────────────────────────────
+
+    def _poll_log(self):
+        try:
+            while True:
+                tag, text = self._log_queue.get_nowait()
+                if tag == "done":
+                    self._running = False
+                    self._set_buttons(True)
+                    self._refresh_tree()
+                elif tag == "status":
+                    self._status_var.set(text)
+                else:
+                    self._log_write(text, tag)
+        except queue.Empty:
+            pass
+        self.after(100, self._poll_log)
+
+    def _log_write(self, text: str, tag: str = ""):
+        self._log.configure(state="normal")
+        if tag in ("err", "ok", "warn"):
+            self._log.insert(tk.END, text, tag)
+        else:
+            self._log.insert(tk.END, text)
+        self._log.configure(state="disabled")
+        self._log.see(tk.END)
+
+    def _set_buttons(self, enabled: bool):
+        state = "normal" if enabled else "disabled"
+        self._btn_reg.configure(state=state)
+        self._btn_unreg.configure(state=state)
+
+
+class _QueueWriter:
+    def __init__(self, q): self._q = q
+
     def write(self, text):
-        if text.strip():
-            _append(text.rstrip(), _classify(text.rstrip()))
+        text = text.strip()
+        if not text:
+            return
+        tag, friendly = self._translate(text)
+        if friendly:
+            self._q.put((tag, friendly + "\n"))
+
     def flush(self): pass
 
-def _run_thread(server):
-    global _running, _done, _log, _paused
-    import io, contextlib
-
-    # Reset pause state
-    _pause_event.set()
-    _proceed_event.set()
-    _stop_event.clear()
-    with _lock:
-        _paused = False
-
-    writer = _LogWriter()
-    try:
-        import importlib, sys
-
-        # Reload all project modules so previous run state is fully cleared
-        for mod_name in ['window_control', 'field_filler', 'grid_filler',
-                         'item_picker', 'ingest', 'orchestrator']:
-            mod_path = 'erp_driver.' + mod_name if mod_name in ['window_control','field_filler','grid_filler','item_picker'] else mod_name
-            # try both import paths
-            for name in [mod_name, 'erp_driver.' + mod_name]:
-                if name in sys.modules:
-                    try: importlib.reload(sys.modules[name])
-                    except Exception: pass
-
-        import orchestrator as orc
-        importlib.reload(orc)
-        orc._pause = gui_pause
-        orc._check_pause = gui_check_pause
-
-        # Wrap orc.run to redirect stdout
-        old_stdout = sys.stdout
-        sys.stdout = writer
-        try:
-            orc.run(server)
-        finally:
-            sys.stdout = old_stdout
-    except SystemExit:
-        pass
-    except Exception as e:
-        _append("THREAD ERROR: " + str(e), "err")
-    finally:
-        with _lock:
-            _running = False
-            _done    = True
-            _paused  = False
-        _proceed_event.set()   # unblock any stuck pause
-        _pause_event.set()     # unblock any stuck pause-check
-
-
-# ── HTML ──────────────────────────────────────────────────────────────────────
-
-def get_html():
-    return """<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<title>PT-1 Sales Order Automation</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:#1e1e2e;color:#d4d4d8;font-family:'Segoe UI',sans-serif;
-     height:100vh;display:flex;flex-direction:column;padding:24px 32px 16px;gap:14px}
-header{display:flex;align-items:center;justify-content:space-between}
-h1{font-size:16px;font-weight:700;color:#fff}
-#status{font-size:12px;color:#94a3b8}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-button{padding:9px 20px;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;color:#fff}
-button:disabled{opacity:.35;cursor:not-allowed}
-#btn-reg{background:#2ecc71}
-#btn-unreg{background:#3498db}
-#btn-next{background:#f39c12;display:none}
-#btn-pause{background:#8e44ad}
-#btn-clear{margin-left:auto;background:transparent;color:#94a3b8;font-weight:400;
-           font-size:11px;padding:5px 10px;border:1px solid #3a3a4e;border-radius:5px;cursor:pointer}
-#log{flex:1;background:#2a2a3d;border-radius:8px;padding:12px 16px;overflow-y:auto;
-     font-family:Consolas,monospace;font-size:11.5px;line-height:1.65;white-space:pre-wrap}
-.ok{color:#2ecc71}.err{color:#e74c3c}.head{color:#fff;font-weight:bold}.info{color:#f39c12}
-</style>
-</head>
-<body>
-<header><h1>PT-1 &nbsp;Sales Order Automation</h1><span id="status">Idle</span></header>
-<div class="row">
-  <button id="btn-reg"   onclick="doRun('official')">&#9654; Run Registered</button>
-  <button id="btn-unreg" onclick="doRun('unofficial')">&#9654; Run Unregistered</button>
-  <button id="btn-next"  onclick="doNext()">Next / Discard</button>
-  <button id="btn-pause" onclick="doPause()" disabled>⏸ Pause</button>
-  <button id="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear log</button>
-</div>
-<div id="log"></div>
-<script>
-var offset=0, timer=null, waiting=false, paused=false;
-
-function el(id){return document.getElementById(id);}
-function appendLine(txt,cls){
-    var s=document.createElement('span');
-    s.className=cls||'';
-    s.textContent=txt;
-    el('log').appendChild(s);
-    el('log').appendChild(document.createElement('br'));
-    el('log').scrollTop=el('log').scrollHeight;
-}
-function setIdle(){
-    el('btn-reg').disabled=el('btn-unreg').disabled=false;
-    el('btn-pause').disabled=true;
-    el('btn-next').style.display='none';
-    el('status').textContent='Idle';el('status').style.color='#94a3b8';
-    waiting=false;paused=false;
-    el('btn-pause').textContent='⏸ Pause';
-}
-function post(url,cb){
-    var xhr=new XMLHttpRequest();
-    xhr.open('POST',url,true);
-    xhr.onreadystatechange=function(){if(xhr.readyState===4&&cb)cb(xhr.status);};
-    xhr.send();
-}
-function poll(){
-    var xhr=new XMLHttpRequest();
-    xhr.open('GET','/logs?offset='+offset,true);
-    xhr.onreadystatechange=function(){
-        if(xhr.readyState===4&&xhr.status===200){
-            var data=JSON.parse(xhr.responseText);
-            for(var i=0;i<data.lines.length;i++){
-                appendLine(data.lines[i].text,data.lines[i].cls);
-                offset++;
-            }
-            // Show/hide Next button
-            if(data.waiting&&!waiting){
-                el('btn-next').style.display='inline-block';
-                waiting=true;
-            } else if(!data.waiting&&waiting){
-                el('btn-next').style.display='none';
-                waiting=false;
-            }
-            if(data.done){clearInterval(timer);timer=null;setIdle();}
-        }
-    };
-    xhr.send();
-}
-function doRun(server){
-    var label=(server==='official')?'Registered':'Unregistered';
-    var col=(server==='official')?'#2ecc71':'#3498db';
-    el('btn-reg').disabled=el('btn-unreg').disabled=true;
-    el('btn-pause').disabled=false;
-    el('status').textContent='Running - '+label;el('status').style.color=col;
-    el('log').innerHTML='';offset=0;waiting=false;paused=false;
-    appendLine('========================================================','head');
-    appendLine('  Starting '+label+' run  ('+server+' server)','head');
-    appendLine('========================================================','head');
-    post('/start?server='+server,function(s){
-        if(s===200){if(timer)clearInterval(timer);timer=setInterval(poll,800);}
-        else{appendLine('Failed to start.','err');setIdle();}
-    });
-}
-function doNext(){
-    el('btn-next').style.display='none';
-    waiting=false;
-    post('/proceed');
-}
-function doPause(){
-    if(!paused){
-        paused=true;
-        el('btn-pause').textContent='▶ Resume';
-        post('/pause');
-    } else {
-        paused=false;
-        el('btn-pause').textContent='⏸ Pause';
-        post('/resume');
-    }
-}
-</script>
-<script>
-window.addEventListener('beforeunload', function() {
-    navigator.sendBeacon('/shutdown');
-});
-</script>
-</body>
-</html>"""
-
-
-# ── HTTP Handler ──────────────────────────────────────────────────────────────
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-
-    def do_GET(self):
-        if self.path == "/":
-            body = get_html().encode('utf-8')
-            self._send(200, "text/html; charset=utf-8", body)
-        elif self.path.startswith("/logs"):
-            off = 0
-            try: off = int(self.path.split("offset=")[1])
-            except: pass
-            with _lock:
-                lines   = _log[off:]
-                done    = _done
-                waiting = _waiting
-                pmsg    = _pause_msg
-            self._send(200, "application/json",
-                       json.dumps({"lines": lines, "done": done,
-                                   "waiting": waiting, "pause_msg": pmsg}).encode())
-        else:
-            self.send_error(404)
-
-    def do_POST(self):
-        global _running, _done, _log, _paused
-
-        if self.path.startswith("/start"):
-            server = "official" if "server=official" in self.path else "unofficial"
-            with _lock:
-                if _running:
-                    self._send(409, "text/plain", b"busy"); return
-                _running = True
-                _done    = False
-                _log     = []
-            t = threading.Thread(target=_run_thread, args=(server,), daemon=True)
-            global _run_thread_ref
-            _run_thread_ref = t
-            t.start()
-            self._send(200, "text/plain", b"ok")
-
-        elif self.path == "/proceed":
-            _proceed_event.set()
-            self._send(200, "text/plain", b"ok")
-
-        elif self.path == "/pause":
-            with _lock:
-                _paused = True
-            _pause_event.clear()
-            _append("Paused. Click Resume to continue.", "info")
-            self._send(200, "text/plain", b"ok")
-
-        elif self.path == "/resume":
-            with _lock:
-                _paused = False
-            _pause_event.set()
-            _append("Resumed.", "ok")
-            self._send(200, "text/plain", b"ok")
-
-        else:
-            self.send_error(404)
-
-    def _send(self, code, ctype, body):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
-        self.wfile.write(body)
-
-
-class ThreadedServer(http.server.ThreadingHTTPServer):
-    pass
+    @staticmethod
+    def _translate(text):
+        import os
+        if "[orchestrator] Starting" in text:
+            if "official" in text:
+                return "ok", "Starting run for Registered customers (Official Server)..."
+            return "ok", "Starting run for Unregistered customers (Unofficial Server)..."
+        if "Found" in text and "PDF(s)" in text:
+            try: n = text.split("Found")[1].split("PDF")[0].strip()
+            except: n = "?"
+            return "", f"Found {n} PO PDF(s) to process."
+        if "[OK] Parsed" in text:
+            try:
+                fname = os.path.basename(text.split("Parsed")[1].split("->")[0].strip().split(chr(8594))[0].strip())
+                items = text.split(chr(8594))[-1].strip().replace("item(s)", "line item(s)")
+            except: fname, items = text, ""
+            return "ok", f"Parsed:  {fname}  ->  {items}"
+        if "[move]" in text and "Completed" in text:
+            try: fname = text.split("[move]")[1].split("->")[0].strip().split(chr(8594))[0].strip()
+            except: fname = ""
+            return "", f"Moved to Completed:  {fname}"
+        if "[move]" in text and "Failed" in text:
+            try: fname = text.split("[move]")[1].split("->")[0].strip().split(chr(8594))[0].strip()
+            except: fname = ""
+            return "err", f"Moved to Failed:  {fname}"
+        if "[WARN]" in text and "client_code" in text:
+            try: codes = text.split("{")[1].split("}")[0]
+            except: codes = ""
+            return "warn", f"Warning: Some items had no match in item master (marked red in Excel).\n  Unmatched codes: {codes}"
+        if "[OK] Written" in text:
+            try:
+                fname = os.path.basename(text.split("Written:")[1].split("(")[0].strip())
+                rows  = text.split("(")[1].split("rows")[0].strip()
+                return "ok", f"Excel file saved:  {fname}  ({rows} rows)"
+            except: return "ok", "Excel file saved."
+        if "[orchestrator] Excel written" in text:
+            return "", ""
+        if "No PDFs found" in text:
+            return "warn", "No PDF files found in To Do folder for this server."
+        if "[FAIL]" in text:
+            try: fname = text.split("[FAIL]")[1].split("\n")[0].strip()
+            except: fname = ""
+            return "err", f"Failed to parse: {fname}. File moved to Failed folder."
+        if "No orders parsed" in text:
+            return "warn", "No orders were parsed successfully."
+        if "Done. Success=" in text or "[orchestrator] Starting" in text:
+            return "", ""
+        return "", text
 
 
 if __name__ == "__main__":
-    srv = ThreadedServer(("127.0.0.1", PORT), Handler)
-    print("PT-1 GUI running at http://localhost:" + str(PORT) + "  |  Ctrl+C to stop")
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("Stopped.")
+    App().mainloop()

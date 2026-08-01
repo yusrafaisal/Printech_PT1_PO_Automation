@@ -1,22 +1,22 @@
 {
   "official": {
-    "Faisalabad": { "customer_code": "010200050203", "station_code": "11" },
-    "Multan":     { "customer_code": "010200050339", "station_code": "11" },
-    "Lahore":     { "customer_code": "010200050465", "station_code": "11" },
-    "Gujranwala": { "customer_code": "010200050476", "station_code": "11" },
-    "Karachi":    { "customer_code": "010200050566", "station_code": "11" },
-    "Rahim":      { "customer_code": "010200050597", "station_code": "11" },
-    "Haripur":    { "customer_code": "010200050696", "station_code": "11" },
-    "KPGF":       { "customer_code": "010200050696", "station_code": "11" }
+    "Faisalabad": { "customer_code": "10200050203", "station_code": "11" },
+    "Multan":     { "customer_code": "10200050339", "station_code": "11" },
+    "Lahore":     { "customer_code": "10200050465", "station_code": "11" },
+    "Gujranwala": { "customer_code": "10200050476", "station_code": "11" },
+    "Karachi":    { "customer_code": "10200050566", "station_code": "11" },
+    "Rahim":      { "customer_code": "10200050597", "station_code": "11" },
+    "Haripur":    { "customer_code": "10200050696", "station_code": "11" },
+    "KPGF":       { "customer_code": "10200050696", "station_code": "11" }
   },
   "unofficial": {
-    "Karachi":    { "customer_code": "010200030047", "station_code": "11" },
-    "Rahim":      { "customer_code": "010200030104", "station_code": "11" },
-    "Multan":     { "customer_code": "010200030159", "station_code": "11" },
-    "Faisalabad": { "customer_code": "010200030228", "station_code": "11" },
-    "Lahore":     { "customer_code": "010200030266", "station_code": "11" },
-    "Gujranwala": { "customer_code": "010200030301", "station_code": "11" },
-    "Haripur":    { "customer_code": "010200030655", "station_code": "11" },
-    "KPGF":       { "customer_code": "010200030655", "station_code": "11" }
+    "Karachi":    { "customer_code": "10200030047", "station_code": "11" },
+    "Rahim":      { "customer_code": "10200030104", "station_code": "11" },
+    "Multan":     { "customer_code": "10200030159", "station_code": "11" },
+    "Faisalabad": { "customer_code": "10200030228", "station_code": "11" },
+    "Lahore":     { "customer_code": "10200030266", "station_code": "11" },
+    "Gujranwala": { "customer_code": "10200030301", "station_code": "11" },
+    "Haripur":    { "customer_code": "10200030655", "station_code": "11" },
+    "KPGF":       { "customer_code": "10200030655", "station_code": "11" }
   }
 }

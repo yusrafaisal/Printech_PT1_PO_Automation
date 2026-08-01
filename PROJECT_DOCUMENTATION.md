@@ -1,10 +1,10 @@
 # PT-1 Sales Order Automation — Project Documentation
 
-**Last updated:** 2026-07-23
+**Last updated:** 2026-07-28
 **Owner:** Yusra Faisal, AI Engineer, Printech Packages (Pvt.) Ltd.
 **Purpose:** complete handoff context for continuing this project in a new conversation or with a different AI assistant.
 
-**Current stage:** GUI workflow testing and final polish. The core automation path is built and working; the remaining effort is focused on validating the operator flow and tightening the experience.
+**Current stage:** GUI bug fixes and stabilization. The core automation path is built and working on both servers. Two critical GUI bugs have been identified and fixed (2026-07-28): `_check_pause` NameError on second run, and pywinauto stale UIA cache causing ERP connection failure on second run without restarting the browser. The Pause button has been removed from the GUI as it was not needed. The system is now ready for operator use.
 
 ---
 
@@ -156,11 +156,15 @@ PO_Inbox/<Customer Name> - <Customer Code>/<Registered|Unregistered>/<PO_number>
 - Stops before Save (human clicks Save manually)
 - Failed PDFs moved to `Failed/`, successful to `Done/`
 
-### GUI — complete and in use
-- `gui.py` runs the orchestrator in-thread so the Next/Pause controls can pause and resume the live run
-- Run buttons for `official` and `unofficial` server flows are wired up
-- Live log panel and Next / Discard workflow are working
-- Current focus is testing the GUI flow end-to-end and refining the operator experience
+### GUI — complete and stabilized (2026-07-28)
+- `gui.py` runs the orchestrator in-thread so the Next control can block the live run at each save point
+- Run buttons for `official` (Registered) and `unofficial` (Unregistered) server flows are wired up
+- Live log panel and **Next / Discard** workflow are working
+- Pause button removed — not needed in operator workflow
+- Two bugs fixed in this session (see §6 for details):
+  1. `_check_pause` NameError crashing second run
+  2. Stale pywinauto UIA cache preventing ERP connection on second run
+- `window_control.py` rewritten to use `find_windows(handle=hwnd)` instead of `Application.connect(title_re=...)` to bypass UIA cache on every run
 
 ---
 
@@ -211,6 +215,25 @@ Code cell click → popup opens → item selected → Code filled
 - Price: comma = decimal separator → `"702,27"` → `702.27`
 - Unit qty: period = thousands separator → `"1.000"` → `1000`
 - Rate = Price ÷ Unit Qty → `702.27 ÷ 1000 = 0.70227`
+
+### GUI second-run failures (fixed 2026-07-28)
+
+Two bugs caused the GUI to fail on any run after the first, requiring the operator to close Chrome and relaunch the VBS file each time:
+
+**Bug 1: `_check_pause` NameError**
+- `orchestrator.py` called `_check_pause()` inside `process_order_location_map()` but never defined it at module level
+- `gui.py` monkey-patched `orc._check_pause = gui_check_pause` after `importlib.reload(orc)`, but on second run the reload wiped the patch and left `_check_pause` undefined
+- Fix: added `_check_pause()` as a no-op at module level in `orchestrator.py`. GUI still patches it after reload; terminal runs use the no-op.
+
+**Bug 2: Stale pywinauto UIA cache on second `connect()` call**
+- `window_control.connect()` used `Application(backend="uia").connect(title_re=pattern)` — this relies on pywinauto's UIA enumeration cache which becomes stale after the first run in the same process
+- Even with the ERP window fully visible, the second call would time out after 60s and raise `ERPWindowError`
+- Fix: rewrote `connect()` to use `find_windows(title_re=pattern)` (Win32 `EnumWindows`, no UIA cache) to get the `hwnd`, then `Application(backend="uia").connect(handle=hwnd)` — completely bypasses the cache, works on every run
+
+**Also fixed in `gui.py`:**
+- Cleaned up the module reload loop (was trying both `mod_name` and `erp_driver.mod_name`, sometimes reloading wrong module)
+- Added `traceback.format_exc()` to error handler so full stack traces appear in the log panel
+- Removed Pause / Resume button and all related state (`_paused`, `_pause_event`, `/pause`, `/resume` endpoints still present in backend for potential future use but button removed from UI)
 
 ### Clipboard-read validation for quantity_kgs (fixed 2026-07-23)
 - Symptom: intermittent pywinauto error `Unknown code: inbox_dir` when `grid_filler.py` called `win.type_keys(quantity_kgs)`
@@ -277,15 +300,17 @@ Each customer's PDF format is different — the only thing that changes per cust
 
 ---
 
-## 9. Next steps (in priority order) update
+## 9. Next steps (in priority order)
 
-1. **Build parsers for remaining customers** — each new customer needs a parser file. Use `cocacola.py` as the reference implementation. Handle edge cases per customer (multi-page PDFs, different number formats, missing fields).
+1. **Validate GUI end-to-end on both servers** — run a full Registered and Unregistered batch in one GUI session (without restarting Chrome) to confirm the second-run fixes hold in production.
 
-2. **Verify `customers.json` entries for official server** — confirm correct customer codes and station codes for Registered versions of each customer. Update folder structure and JSON accordingly (see §7).
+2. **Build parsers for remaining customers** — each new customer needs a parser file. Use `cocacola.py` as the reference implementation. Handle edge cases per customer (multi-page PDFs, different number formats, missing fields).
 
-3. **Add auto-save when ready** — currently the flow stops before Save so a human can review the OC. Once the process is trusted, automate the Save step.
+3. **Verify `customers.json` entries for official server** — confirm correct customer codes and station codes for Registered versions of each customer. Update folder structure and JSON accordingly (see §7).
 
-4. **Expand beyond Coca-Cola** — the architecture is ready for new customers; each new customer still needs its own parser and `customers.json` entry.
+4. **Add auto-save when ready** — currently the flow stops before Save so a human can review the OC. Once the process is trusted, automate the Save step.
+
+5. **Expand beyond Coca-Cola** — the architecture is ready for new customers; each new customer still needs its own parser and `customers.json` entry.
 
 ---
 
@@ -330,6 +355,7 @@ C:\MinGit\cmd\git.exe commit -am "message" && C:\MinGit\cmd\git.exe push
 
 ## 11. Deferred / open questions
 
-- **GUI**: built and being tested for operator workflow
+- **GUI**: built, two critical bugs fixed 2026-07-28, awaiting final validation on production server
 - **Auto-save**: deferred until flow is trusted
 - **Other customers**: architecture ready, just needs folder + JSON entry + parser file per customer
+- **Pause button**: removed from GUI as not needed; backend endpoints `/pause` and `/resume` still exist if needed in future
