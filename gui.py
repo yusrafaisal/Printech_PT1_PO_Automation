@@ -23,6 +23,9 @@ if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Force working directory to project root so all relative paths resolve correctly
+os.chdir(BASE_DIR)
 PO_INBOX  = os.path.join(BASE_DIR, "PO_Inbox")
 TODO_DIR  = os.path.join(PO_INBOX, "To Do")
 COMP_DIR  = os.path.join(PO_INBOX, "Completed")
