@@ -20,14 +20,9 @@ from datetime import date
 
 import sys
 if getattr(sys, 'frozen', False):
-    # --onedir: executable lives inside PT1_PO_Automation\PT1_PO_Automation.exe
-    # go one level up to reach the actual project root
-    _exe_dir = os.path.dirname(sys.executable)
-    _parent  = os.path.dirname(_exe_dir)
-    if os.path.basename(_exe_dir) == "PT1_PO_Automation":
-        BASE_DIR = _parent
-    else:
-        BASE_DIR = _exe_dir   # fallback (e.g. --onefile)
+    # --onedir: exe is at <project_root>/PT1_PO_Automation/PT1_PO_Automation.exe
+    # go two levels up (exe -> inner folder -> project root)
+    BASE_DIR = os.path.dirname(os.path.dirname(sys.executable))
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
