@@ -20,7 +20,14 @@ from datetime import date
 
 import sys
 if getattr(sys, 'frozen', False):
-    BASE_DIR = os.path.dirname(sys.executable)
+    # --onedir: executable lives inside PT1_PO_Automation\PT1_PO_Automation.exe
+    # go one level up to reach the actual project root
+    _exe_dir = os.path.dirname(sys.executable)
+    _parent  = os.path.dirname(_exe_dir)
+    if os.path.basename(_exe_dir) == "PT1_PO_Automation":
+        BASE_DIR = _parent
+    else:
+        BASE_DIR = _exe_dir   # fallback (e.g. --onefile)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -270,7 +277,7 @@ class App(tk.Tk):
             summary = f"Completed: {ok} PO(s) processed successfully" + (f", {fail} failed." if fail else ".")
             self._log_queue.put((tag, f"\n{summary}\n"))
             label = "Registered" if server == "official" else "Unregistered"
-            self._log_queue.put(("status", f"Done — {ok} PO(s) processed  |  Output/{label}_{date.today()}.xlsx  |  {fail} failed"))
+            self._log_queue.put(("status", f"Done — {ok} PO(s) processed  |  Output/{label}.xlsx  |  {fail} failed"))
         except Exception:
             self._log_queue.put(("err", traceback.format_exc()))
             self._log_queue.put(("status", "Run failed — see log above."))
