@@ -1,6 +1,6 @@
 """
 excel_writer.py — Layer 4.
-Builds daily Excel output from parsed order dicts.
+Builds/appends Excel output from parsed order dicts.
 
 Customer resolution:
   - Coca-Cola: uses cocacola_location_map.json keyed by order["location"]
@@ -8,6 +8,9 @@ Customer resolution:
 
 New columns vs v1: Station Name, Customer Title, Client Code (raw)
 Coca-Cola: Rate Applied = "Pcs", qty → Quantity (Pcs), Quantity Kgs blank
+
+v2 change: Two permanent files (Registered.xlsx / Unregistered.xlsx).
+Every run appends new rows; ID continues from the last row in the file.
 """
 
 import json
@@ -130,6 +133,33 @@ def _fuzzy_customer_match(name: str, by_title: dict) -> str:
     return best_code if best_score > 0 else ""
 
 
+def _load_existing_rows(out_path: str) -> tuple[list[dict], int]:
+    """
+    Read existing rows from the persistent Excel file.
+    Returns (existing_rows, next_start_id).
+    existing_rows preserve _missing_item as False (styling already baked in).
+    """
+    existing_rows = []
+    start_id = 1
+    try:
+        existing_wb = openpyxl.load_workbook(out_path)
+        existing_ws = existing_wb.active
+        headers = [cell.value for cell in existing_ws[1]]
+        for row in existing_ws.iter_rows(min_row=2, values_only=True):
+            if any(v is not None for v in row):  # skip blank rows
+                row_dict = dict(zip(headers, row))
+                row_dict["_missing_item"] = False  # styling already in file; don't re-flag
+                existing_rows.append(row_dict)
+        if existing_rows:
+            last_id = max((r.get("ID") or 0) for r in existing_rows)
+            start_id = int(last_id) + 1
+    except Exception as e:
+        print(f"[WARN] Could not read existing file, starting fresh: {e}")
+        existing_rows = []
+        start_id = 1
+    return existing_rows, start_id
+
+
 def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     today = date.today().isoformat()
     label = "Registered" if server == "official" else "Unregistered"
@@ -139,7 +169,6 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     by_title, by_code = _load_customer_master(os.path.join(base_dir, server_folder, "customers.xlsx"))
     area_map = _load_area_codes(os.path.join(base_dir, server_folder, "area_codes.xlsx"))
 
-    # load location-based maps (keyed by customer name upper)
     loc_map_path = os.path.join(base_dir, "config", "cocacola_location_map.json")
     coca_loc_map = _load_location_map(loc_map_path) if os.path.exists(loc_map_path) else {}
 
@@ -149,10 +178,22 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     station_code = defaults["Station Code"]
     station_name = area_map.get(station_code, "")
 
-    rows = []
+    # ── load existing file for append ────────────────────────────────────────
+    output_dir = os.path.join(base_dir, "Output")
+    os.makedirs(output_dir, exist_ok=True)
+    out_path = os.path.join(output_dir, f"{label}.xlsx")
+
+    existing_rows, start_id = ([], 1)
+    if os.path.exists(out_path):
+        existing_rows, start_id = _load_existing_rows(out_path)
+        print(f"[excel_writer] Existing file found — {len(existing_rows)} row(s), "
+              f"next ID starts at {start_id}")
+
+    # ── build new rows ───────────────────────────────────────────────────────
+    new_rows = []
     missing_items = set()
 
-    for idx, order in enumerate(orders, start=1):
+    for idx, order in enumerate(orders, start=start_id):
         client_code = str(order.get("client_code", "")).strip()
         item_match  = item_map.get(client_code)
         item_code   = item_match[0] if item_match else ""
@@ -164,13 +205,10 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
         customer_name_up = order.get("customer_name", "").strip().upper()
 
         if customer_name_up in LOCATION_MAPPED_CUSTOMERS:
-            # Coca-Cola: resolve by location field from the order
             location = order.get("location", "").strip()
             server_loc_map = coca_loc_map.get(server, {})
-            # find matching key (partial match on location keyword)
             loc_entry = server_loc_map.get(location, None)
             if loc_entry is None:
-                # try partial key match e.g. "Rahim" in "Rahim Yar Khan"
                 for key, entry in server_loc_map.items():
                     if key.lower() in location.lower() or location.lower() in key.lower():
                         loc_entry = entry
@@ -187,13 +225,13 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
         rate = order.get("rate_value", 0)
 
         if unit in ("PC", "PCS"):
-            rate_applied  = "Pcs"
-            qty_kgs       = ""
-            qty_pcs       = qty
+            rate_applied = "Pcs"
+            qty_kgs      = ""
+            qty_pcs      = qty
         else:
-            rate_applied  = "Kgs"
-            qty_kgs       = qty
-            qty_pcs       = ""
+            rate_applied = "Kgs"
+            qty_kgs      = qty
+            qty_pcs      = ""
 
         amount = round(qty * rate, 2)
 
@@ -224,17 +262,14 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
         if server == "unofficial":
             row["Delivery Date"] = order.get("delivery_date", "")
 
-        rows.append(row)
+        new_rows.append(row)
 
-    # ── write xlsx ───────────────────────────────────────────────────────────
-    output_dir = os.path.join(base_dir, "Output")
-    os.makedirs(output_dir, exist_ok=True)
-    out_path = os.path.join(output_dir, f"{label}_{today}.xlsx")
-
+    # ── write xlsx (all rows: existing + new) ────────────────────────────────
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = label
 
+    # header
     for col_idx, col_name in enumerate(cols, start=1):
         cell = ws.cell(row=1, column=col_idx, value=col_name)
         cell.fill = HEADER_FILL
@@ -242,7 +277,8 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     ws.row_dimensions[1].height = 30
 
-    for row_idx, row in enumerate(rows, start=2):
+    # all rows
+    for row_idx, row in enumerate(existing_rows + new_rows, start=2):
         is_missing = row.get("_missing_item", False)
         for col_idx, col_name in enumerate(cols, start=1):
             cell = ws.cell(row=row_idx, column=col_idx, value=row.get(col_name, ""))
@@ -251,6 +287,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
             if is_missing:
                 cell.fill = RED_FILL
 
+    # column widths
     for col_idx, col_name in enumerate(cols, start=1):
         ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = \
             COL_WIDTHS.get(col_name, 14)
@@ -261,5 +298,6 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     if missing_items:
         print(f"[WARN] {len(missing_items)} client_code(s) had no item master match "
               f"(rows flagged red): {missing_items}")
-    print(f"[OK] Written: {out_path}  ({len(rows)} rows)")
+    print(f"[OK] Written: {out_path}  ({len(existing_rows)} existing + {len(new_rows)} new = "
+          f"{len(existing_rows) + len(new_rows)} total rows)")
     return out_path
