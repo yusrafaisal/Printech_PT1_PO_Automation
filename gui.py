@@ -103,7 +103,7 @@ class App(tk.Tk):
         left = tk.Frame(pane)
         pane.add(left, minsize=260)
 
-        tk.Label(left, text="To Do — PDF Files", font=("Arial", 10, "bold"),
+        tk.Label(left, text="To Do — Files", font=("Arial", 10, "bold"),
                  anchor="w").pack(fill=tk.X)
 
         tree_frame = tk.Frame(left)
@@ -118,7 +118,7 @@ class App(tk.Tk):
         btn_row = tk.Frame(left)
         btn_row.pack(fill=tk.X, pady=2)
 
-        tk.Button(btn_row, text="⬆ Upload PDF", font=("Arial", 9),
+        tk.Button(btn_row, text="⬆ Upload File", font=("Arial", 9),
                   bg="#555", fg="white", padx=6,
                   command=self._upload_pdf).pack(side=tk.LEFT, padx=(0, 4))
 
@@ -169,11 +169,17 @@ class App(tk.Tk):
                                              text=f"  📂 {tax}",
                                              values=[tax_path], open=True)
                 for fname in sorted(os.listdir(tax_path)):
-                    if fname.lower().endswith(".pdf"):
-                        fpath = os.path.join(tax_path, fname)
-                        self._tree.insert(tax_node, "end",
-                                          text=f"    📄 {fname}",
-                                          values=[fpath])
+                    flower = fname.lower()
+                    if flower.endswith(".pdf"):
+                        icon = "📄"
+                    elif flower.endswith(".xlsx"):
+                        icon = "📊"
+                    else:
+                        continue
+                    fpath = os.path.join(tax_path, fname)
+                    self._tree.insert(tax_node, "end",
+                                      text=f"    {icon} {fname}",
+                                      values=[fpath])
 
     def _selected_path(self) -> str | None:
         sel = self._tree.selection()
@@ -203,7 +209,7 @@ class App(tk.Tk):
 
         # picker dialog
         dlg = tk.Toplevel(self)
-        dlg.title("Upload PDF — Select Destination")
+        dlg.title("Upload File — Select Destination")
         dlg.geometry("360x200")
         dlg.grab_set()
 
@@ -221,7 +227,7 @@ class App(tk.Tk):
             dest_dir = combo_map[var.get()]
             files = filedialog.askopenfilenames(
                 title="Select PDF(s)", initialdir=dest_dir,
-                filetypes=[("PDF files", "*.pdf *.PDF")])
+                filetypes=[("PO files", "*.pdf *.PDF *.xlsx *.XLSX"), ("PDF files", "*.pdf *.PDF"), ("Excel files", "*.xlsx *.XLSX")])
             if files:
                 for f in files:
                     shutil.copy2(f, os.path.join(dest_dir, os.path.basename(f)))

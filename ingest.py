@@ -1,33 +1,39 @@
 """
 ingest.py — Layer 1.
-Scans PO_Inbox for PDFs matching the given tax_status subfolder.
+Scans PO_Inbox for PDFs and Excel files matching the given tax_status subfolder.
 Returns list of dicts ready for parsing.
 
 Folder convention:
-  PO_Inbox/<Customer Name> - <Customer Code>/Registered/<file>.pdf
-  PO_Inbox/<Customer Name> - <Customer Code>/Unregistered/<file>.pdf
+  PO_Inbox/To Do/<Customer Name>/Registered/<file>.pdf   (or .xlsx)
+  PO_Inbox/To Do/<Customer Name>/Unregistered/<file>.pdf (or .xlsx)
+
+Excel files (.xlsx) are only supported for customers that have an excel parser
+defined in CUSTOMER_EXCEL_PARSER_MAP. All other customers use PDF only.
 """
 
 import os
 import re
 
-# maps customer folder name to parser module name
-# extend this as new customers are added
+# Maps customer folder name → PDF parser module name
 CUSTOMER_PARSER_MAP = {
-    "COCA COLA": "cocacola",
+    "COCA COLA":     "cocacola",
     "NATIONAL FOODS": "nationalfoods",
+    "ASIAN FOOD":    "asianfood",
     # add more: "SOME CUSTOMER": "somecustomer"
 }
 
+# Maps customer folder name → Excel parser module name (only where supported)
+CUSTOMER_EXCEL_PARSER_MAP = {
+    "COCA COLA": "cocacola_excel",
+}
 
-def _resolve_parser(customer_name: str) -> str:
+
+def _resolve_parser(customer_name: str, parser_map: dict) -> str:
     """Match customer folder name to parser. Returns parser name or raises."""
     name_up = customer_name.strip().upper()
-    # exact match first
-    if name_up in CUSTOMER_PARSER_MAP:
-        return CUSTOMER_PARSER_MAP[name_up]
-    # partial match fallback
-    for key, parser in CUSTOMER_PARSER_MAP.items():
+    if name_up in parser_map:
+        return parser_map[name_up]
+    for key, parser in parser_map.items():
         if key in name_up or name_up in key:
             return parser
     raise ValueError(f"No parser found for customer: '{customer_name}'")
@@ -37,8 +43,8 @@ def scan(po_inbox: str, tax_status: str) -> list[dict]:
     """
     tax_status: "Registered" | "Unregistered"
     Returns list of:
-        {pdf_path, customer_name, customer_code, parser}
-    Skips Done/ and Failed/ subfolders.
+        {file_path, customer_name, customer_code, parser}
+    Skips Completed/ and Failed/ subfolders.
     """
     results = []
 
@@ -56,31 +62,43 @@ def scan(po_inbox: str, tax_status: str) -> list[dict]:
         if not os.path.isdir(customer_path):
             continue
 
-        # parse "Customer Name - CustomerCode" from folder name
         parts = re.split(r'\s*-\s*', customer_folder, maxsplit=1)
         customer_name = parts[0].strip()
         customer_code = parts[1].strip() if len(parts) == 2 else ""
 
-        # find the matching tax_status subfolder
         tax_folder = os.path.join(customer_path, tax_status)
         if not os.path.isdir(tax_folder):
             continue
 
-        try:
-            parser = _resolve_parser(customer_name)
-        except ValueError as e:
-            print(f"[ingest] SKIP {customer_folder}: {e}")
-            continue
-
         for fname in os.listdir(tax_folder):
-            if not fname.lower().endswith(".pdf"):
-                continue
-            pdf_path = os.path.join(tax_folder, fname)
-            results.append({
-                "pdf_path":      pdf_path,
-                "customer_name": customer_name,
-                "customer_code": customer_code,
-                "parser":        parser,
-            })
+            fpath = os.path.join(tax_folder, fname)
+            flower = fname.lower()
+
+            if flower.endswith(".pdf"):
+                try:
+                    parser = _resolve_parser(customer_name, CUSTOMER_PARSER_MAP)
+                except ValueError as e:
+                    print(f"[ingest] SKIP {fname}: {e}")
+                    continue
+                results.append({
+                    "file_path":     fpath,
+                    "customer_name": customer_name,
+                    "customer_code": customer_code,
+                    "parser":        parser,
+                })
+
+            elif flower.endswith(".xlsx"):
+                try:
+                    parser = _resolve_parser(customer_name, CUSTOMER_EXCEL_PARSER_MAP)
+                except ValueError:
+                    # this customer doesn't support Excel input — skip silently
+                    print(f"[ingest] SKIP {fname}: no Excel parser for '{customer_name}'")
+                    continue
+                results.append({
+                    "file_path":     fpath,
+                    "customer_name": customer_name,
+                    "customer_code": customer_code,
+                    "parser":        parser,
+                })
 
     return results

@@ -1,6 +1,6 @@
 """
 orchestrator.py — Layer 5.
-Scans PO_Inbox, parses PDFs, writes daily Excel output.
+Scans PO_Inbox, parses PDFs and Excel order sheets, writes Excel output.
 No ERP interaction in this version.
 
 Usage:
@@ -50,41 +50,41 @@ def run(server: str, pause_check=None) -> tuple[int, int]:
 
     # ── ingest ───────────────────────────────────────────────────────────────
     po_inbox = os.path.join(BASE_DIR, "PO_Inbox")
-    pdf_list = ingest.scan(po_inbox, tax_status=tax_status)
+    file_list = ingest.scan(po_inbox, tax_status=tax_status)
 
-    if not pdf_list:
-        print("[orchestrator] No PDFs found.")
+    if not file_list:
+        print("[orchestrator] No files found.")
         return 0, 0
 
-    print(f"[orchestrator] Found {len(pdf_list)} PDF(s).")
+    print(f"[orchestrator] Found {len(file_list)} file(s).")
 
     # ── parse ────────────────────────────────────────────────────────────────
     all_orders = []
     failed_pdfs = []
 
-    for entry in pdf_list:
+    for entry in file_list:
         _check_pause()
-        pdf_path      = entry["pdf_path"]
+        file_path     = entry["file_path"]
         customer_name = entry["customer_name"]
         parser_name   = entry["parser"]
 
         try:
             parser_mod = importlib.import_module(f"parsers.{parser_name}")
-            line_items = parser_mod.parse(pdf_path)
+            line_items = parser_mod.parse(file_path)
 
             for item in line_items:
                 item["customer_name"] = customer_name   # inject for customer lookup
 
             all_orders.extend(line_items)
-            print(f"[OK] Parsed {os.path.basename(pdf_path)} → {len(line_items)} item(s)")
+            print(f"[OK] Parsed {os.path.basename(file_path)} → {len(line_items)} item(s)")
 
         except Exception:
-            print(f"[FAIL] {os.path.basename(pdf_path)}\n{traceback.format_exc()}")
-            failed_pdfs.append(pdf_path)
-            _move_pdf(pdf_path, "Failed")
+            print(f"[FAIL] {os.path.basename(file_path)}\n{traceback.format_exc()}")
+            failed_pdfs.append(file_path)
+            _move_file(file_path, "Failed")
             continue
 
-        _move_pdf(pdf_path, "Completed")
+        _move_file(file_path, "Completed")
 
     if not all_orders:
         print("[orchestrator] No orders parsed successfully.")
@@ -99,17 +99,17 @@ def run(server: str, pause_check=None) -> tuple[int, int]:
         print(f"[FAIL] Excel write failed:\n{traceback.format_exc()}")
         return len(all_orders), len(failed_pdfs)
 
-    success = len(pdf_list) - len(failed_pdfs)
+    success = len(file_list) - len(failed_pdfs)
     return success, len(failed_pdfs)
 
 
-def _move_pdf(pdf_path: str, subfolder: str):
+def _move_file(file_path: str, subfolder: str):
     """
-    Move PDF from PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
+    Move file from PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
                 to PO_Inbox/Completed/<customer>/<tax_status>/file.pdf  (or Failed/)
     """
-    # pdf_path: .../PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
-    tax_dir      = os.path.dirname(pdf_path)          # .../To Do/<customer>/<tax_status>
+    # file_path: .../PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
+    tax_dir      = os.path.dirname(file_path)          # .../To Do/<customer>/<tax_status>
     customer_dir = os.path.dirname(tax_dir)            # .../To Do/<customer>
     customer_name = os.path.basename(customer_dir)
     tax_status    = os.path.basename(tax_dir)
@@ -117,12 +117,12 @@ def _move_pdf(pdf_path: str, subfolder: str):
 
     dest_dir = os.path.join(po_inbox, subfolder, customer_name, tax_status)
     os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, os.path.basename(pdf_path))
+    dest = os.path.join(dest_dir, os.path.basename(file_path))
     if os.path.exists(dest):
-        base, ext = os.path.splitext(os.path.basename(pdf_path))
+        base, ext = os.path.splitext(os.path.basename(file_path))
         dest = os.path.join(dest_dir, f"{base}_{date.today().isoformat()}{ext}")
-    shutil.move(pdf_path, dest)
-    print(f"[move] {os.path.basename(pdf_path)} → {subfolder}/{customer_name}/{tax_status}/")
+    shutil.move(file_path, dest)
+    print(f"[move] {os.path.basename(file_path)} → {subfolder}/{customer_name}/{tax_status}/")
 
 
 if __name__ == "__main__":

@@ -233,7 +233,9 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
             qty_kgs      = qty
             qty_pcs      = ""
 
-        amount = round(qty * rate, 2)
+        rate_for_calc = rate if rate is not None else 0
+        amount = round(qty * rate_for_calc, 2) if rate is not None else ""
+        rate_display = rate if rate is not None else ""
 
         row = {
             "ID":                idx,
@@ -254,7 +256,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
             "Quantity Kgs":      qty_kgs,
             "Meters":            "",
             "Quantity (Pcs)":    qty_pcs,
-            "Rate":              rate,
+            "Rate":              rate_display,
             "Amount":            amount,
             "_missing_item":     not bool(item_match),
         }
