@@ -1,6 +1,6 @@
 """
 orchestrator.py — Layer 5.
-Scans PO_Inbox, parses PDFs and Excel order sheets, writes Excel output.
+Scans PO_Inbox, parses PDFs, writes daily Excel output.
 No ERP interaction in this version.
 
 Usage:
@@ -50,41 +50,41 @@ def run(server: str, pause_check=None) -> tuple[int, int]:
 
     # ── ingest ───────────────────────────────────────────────────────────────
     po_inbox = os.path.join(BASE_DIR, "PO_Inbox")
-    file_list = ingest.scan(po_inbox, tax_status=tax_status)
+    pdf_list = ingest.scan(po_inbox, tax_status=tax_status)
 
-    if not file_list:
-        print("[orchestrator] No files found.")
+    if not pdf_list:
+        print("[orchestrator] No PDFs found.")
         return 0, 0
 
-    print(f"[orchestrator] Found {len(file_list)} file(s).")
+    print(f"[orchestrator] Found {len(pdf_list)} PDF(s).")
 
     # ── parse ────────────────────────────────────────────────────────────────
     all_orders = []
     failed_pdfs = []
+    parsed_files = []   # track files that parsed OK — moved after Excel write
 
-    for entry in file_list:
+    for entry in pdf_list:
         _check_pause()
-        file_path     = entry["file_path"]
+        pdf_path      = entry["file_path"]
         customer_name = entry["customer_name"]
         parser_name   = entry["parser"]
 
         try:
             parser_mod = importlib.import_module(f"parsers.{parser_name}")
-            line_items = parser_mod.parse(file_path)
+            line_items = parser_mod.parse(pdf_path)
 
             for item in line_items:
                 item["customer_name"] = customer_name   # inject for customer lookup
 
             all_orders.extend(line_items)
-            print(f"[OK] Parsed {os.path.basename(file_path)} → {len(line_items)} item(s)")
+            parsed_files.append(pdf_path)
+            print(f"[OK] Parsed {os.path.basename(pdf_path)} → {len(line_items)} item(s)")
 
         except Exception:
-            print(f"[FAIL] {os.path.basename(file_path)}\n{traceback.format_exc()}")
-            failed_pdfs.append(file_path)
-            _move_file(file_path, "Failed")
+            print(f"[FAIL] {os.path.basename(pdf_path)}\n{traceback.format_exc()}")
+            failed_pdfs.append(pdf_path)
+            _move_file(pdf_path, "Failed")
             continue
-
-        _move_file(file_path, "Completed")
 
     if not all_orders:
         print("[orchestrator] No orders parsed successfully.")
@@ -95,17 +95,23 @@ def run(server: str, pause_check=None) -> tuple[int, int]:
     try:
         out_path = write_excel(all_orders, server=server, base_dir=BASE_DIR)
         print(f"[orchestrator] Excel written: {out_path}")
+        # only move to Completed after successful Excel write
+        for fpath in parsed_files:
+            _move_file(fpath, "Completed")
     except Exception:
         print(f"[FAIL] Excel write failed:\n{traceback.format_exc()}")
-        return len(all_orders), len(failed_pdfs)
+        # Excel failed — move parsed files to Failed so they can be retried
+        for fpath in parsed_files:
+            _move_file(fpath, "Failed")
+        return 0, len(failed_pdfs) + len(parsed_files)
 
-    success = len(file_list) - len(failed_pdfs)
+    success = len(parsed_files)
     return success, len(failed_pdfs)
 
 
 def _move_file(file_path: str, subfolder: str):
     """
-    Move file from PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
+    Move PDF from PO_Inbox/To Do/<customer>/<tax_status>/file.pdf
                 to PO_Inbox/Completed/<customer>/<tax_status>/file.pdf  (or Failed/)
     """
     # file_path: .../PO_Inbox/To Do/<customer>/<tax_status>/file.pdf

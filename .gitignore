@@ -1,0 +1,7 @@
+Output/
+PO_Inbox/Completed/
+PO_Inbox/Failed/
+Official Server-excels/
+Unofficial Server-excels/
+__pycache__/
+*.py[cod]

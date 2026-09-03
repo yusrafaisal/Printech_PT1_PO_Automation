@@ -133,11 +133,11 @@ def _fuzzy_customer_match(name: str, by_title: dict) -> str:
     return best_code if best_score > 0 else ""
 
 
-def _load_existing_rows(out_path: str) -> tuple[list[dict], int]:
+def _load_existing_rows(out_path: str, item_map: dict) -> tuple[list[dict], int]:
     """
     Read existing rows from the persistent Excel file.
     Returns (existing_rows, next_start_id).
-    existing_rows preserve _missing_item as False (styling already baked in).
+    Re-checks Client Code against item_map so red fill is always accurate.
     """
     existing_rows = []
     start_id = 1
@@ -148,7 +148,9 @@ def _load_existing_rows(out_path: str) -> tuple[list[dict], int]:
         for row in existing_ws.iter_rows(min_row=2, values_only=True):
             if any(v is not None for v in row):  # skip blank rows
                 row_dict = dict(zip(headers, row))
-                row_dict["_missing_item"] = False  # styling already in file; don't re-flag
+                # re-check item master so red fill stays accurate across runs
+                client_code = str(row_dict.get("Client Code") or "").strip()
+                row_dict["_missing_item"] = bool(client_code and client_code not in item_map)
                 existing_rows.append(row_dict)
         if existing_rows:
             last_id = max((r.get("ID") or 0) for r in existing_rows)
@@ -185,7 +187,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
 
     existing_rows, start_id = ([], 1)
     if os.path.exists(out_path):
-        existing_rows, start_id = _load_existing_rows(out_path)
+        existing_rows, start_id = _load_existing_rows(out_path, item_map)
         print(f"[excel_writer] Existing file found — {len(existing_rows)} row(s), "
               f"next ID starts at {start_id}")
 
@@ -222,7 +224,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
         # ── unit / quantity logic ────────────────────────────────────────────
         unit = order.get("unit", "Kgs").strip().upper()
         qty  = order.get("quantity_value", 0)
-        rate = order.get("rate_value", 0)
+        rate = order.get("rate_value") or 0
 
         if unit in ("PC", "PCS"):
             rate_applied = "Pcs"
@@ -233,9 +235,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
             qty_kgs      = qty
             qty_pcs      = ""
 
-        rate_for_calc = rate if rate is not None else 0
-        amount = round(qty * rate_for_calc, 2) if rate is not None else ""
-        rate_display = rate if rate is not None else ""
+        amount = round(qty * rate, 2) if rate else ""
 
         row = {
             "ID":                idx,
@@ -256,7 +256,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
             "Quantity Kgs":      qty_kgs,
             "Meters":            "",
             "Quantity (Pcs)":    qty_pcs,
-            "Rate":              rate_display,
+            "Rate":              rate if rate else "",
             "Amount":            amount,
             "_missing_item":     not bool(item_match),
         }

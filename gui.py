@@ -174,6 +174,8 @@ class App(tk.Tk):
                         icon = "📄"
                     elif flower.endswith(".xlsx"):
                         icon = "📊"
+                    elif any(flower.endswith(e) for e in (".jpg", ".jpeg", ".png")):
+                        icon = "🖼️"
                     else:
                         continue
                     fpath = os.path.join(tax_path, fname)
@@ -227,7 +229,7 @@ class App(tk.Tk):
             dest_dir = combo_map[var.get()]
             files = filedialog.askopenfilenames(
                 title="Select PDF(s)", initialdir=dest_dir,
-                filetypes=[("PO files", "*.pdf *.PDF *.xlsx *.XLSX"), ("PDF files", "*.pdf *.PDF"), ("Excel files", "*.xlsx *.XLSX")])
+                filetypes=[("PO files", "*.pdf *.PDF *.xlsx *.XLSX *.jpg *.jpeg *.png"), ("PDF files", "*.pdf *.PDF"), ("Excel files", "*.xlsx *.XLSX"), ("Image files", "*.jpg *.jpeg *.png")])
             if files:
                 for f in files:
                     shutil.copy2(f, os.path.join(dest_dir, os.path.basename(f)))

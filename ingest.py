@@ -1,14 +1,15 @@
 """
 ingest.py — Layer 1.
-Scans PO_Inbox for PDFs and Excel files matching the given tax_status subfolder.
+Scans PO_Inbox for PDFs, Excel files, and images matching the given tax_status subfolder.
 Returns list of dicts ready for parsing.
 
 Folder convention:
-  PO_Inbox/To Do/<Customer Name>/Registered/<file>.pdf   (or .xlsx)
-  PO_Inbox/To Do/<Customer Name>/Unregistered/<file>.pdf (or .xlsx)
+  PO_Inbox/To Do/<Customer Name>/Registered/<file>.pdf   (or .xlsx / .jpg / .jpeg / .png)
+  PO_Inbox/To Do/<Customer Name>/Unregistered/<file>.pdf (or .xlsx / .jpg / .jpeg / .png)
 
-Excel files (.xlsx) are only supported for customers that have an excel parser
-defined in CUSTOMER_EXCEL_PARSER_MAP. All other customers use PDF only.
+Excel files (.xlsx) are only supported for customers in CUSTOMER_EXCEL_PARSER_MAP.
+Image files (.jpg/.jpeg/.png) are only supported for customers in CUSTOMER_IMAGE_PARSER_MAP.
+All other customers use PDF only.
 """
 
 import os
@@ -16,9 +17,18 @@ import re
 
 # Maps customer folder name → PDF parser module name
 CUSTOMER_PARSER_MAP = {
-    "COCA COLA":     "cocacola",
-    "NATIONAL FOODS": "nationalfoods",
-    "ASIAN FOOD":    "asianfood",
+    "COCA COLA":                     "cocacola",
+    "NATIONAL FOODS":                "nationalfoods",
+    "ASIAN FOOD":                    "asianfood",
+    "DANPAK":                        "danpak",
+    "CANDYLAND":                     "candyland",
+    "CONTINENTAL BISCUITS":          "continentalbiscuits",
+    "ENGLISH BISCUIT MANUFACTURERS": "ebm",
+    "COLGATE PALMOLIVE":             "colgate",
+    "VITAL PRODUCTS":                "vitalproducts",
+    "HUDSON PHARMA": "hudsonpharma",
+    "HAMDARD": "hamdard",
+    "RASUL FLOUR MILLS": "rasul",
     # add more: "SOME CUSTOMER": "somecustomer"
 }
 
@@ -26,6 +36,14 @@ CUSTOMER_PARSER_MAP = {
 CUSTOMER_EXCEL_PARSER_MAP = {
     "COCA COLA": "cocacola_excel",
 }
+
+# Maps customer folder name → Image parser module name (only where supported)
+CUSTOMER_IMAGE_PARSER_MAP = {
+    "MEZAN TEA": "mezan",
+    "FM FOODS": "fmfoods",
+}
+
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 
 def _resolve_parser(customer_name: str, parser_map: dict) -> str:
@@ -91,8 +109,20 @@ def scan(po_inbox: str, tax_status: str) -> list[dict]:
                 try:
                     parser = _resolve_parser(customer_name, CUSTOMER_EXCEL_PARSER_MAP)
                 except ValueError:
-                    # this customer doesn't support Excel input — skip silently
                     print(f"[ingest] SKIP {fname}: no Excel parser for '{customer_name}'")
+                    continue
+                results.append({
+                    "file_path":     fpath,
+                    "customer_name": customer_name,
+                    "customer_code": customer_code,
+                    "parser":        parser,
+                })
+
+            elif any(flower.endswith(ext) for ext in IMAGE_EXTENSIONS):
+                try:
+                    parser = _resolve_parser(customer_name, CUSTOMER_IMAGE_PARSER_MAP)
+                except ValueError:
+                    print(f"[ingest] SKIP {fname}: no image parser for '{customer_name}'")
                     continue
                 results.append({
                     "file_path":     fpath,
