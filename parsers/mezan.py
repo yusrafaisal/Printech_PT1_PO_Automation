@@ -27,7 +27,12 @@ from datetime import date
 # load .env file if present (for local development)
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    import sys as _sys, os as _os
+    if getattr(_sys, 'frozen', False):
+        _env_path = _os.path.join(_os.path.dirname(_sys.executable), '.env')
+    else:
+        _env_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '.env')
+    load_dotenv(_env_path)
 except ImportError:
     pass  # dotenv not installed — env vars must be set manually
 

@@ -73,16 +73,29 @@ COL_WIDTHS = {
 # customers whose customer_code is resolved per-order via their own map
 LOCATION_MAPPED_CUSTOMERS = {"COCA COLA"}
 
+# customers that provide no client code — item matched by description text instead
+DESCRIPTION_MATCHED_CUSTOMERS = {"HUDSON PHARMA", "FM FOODS", "RASUL FLOOR MILLS"}
 
-def _load_item_master(path: str) -> dict:
-    """Returns {client_code: (ItemCode, Item)}"""
+
+def _load_item_master(path: str) -> tuple[dict, dict]:
+    """
+    Returns:
+      by_client_code  : {client_code: (ItemCode, Item)}
+      by_description  : {item_description_upper: (ItemCode, Item)}
+                        — used for customers that send no client code
+    """
     df = pd.read_excel(path, dtype=str).fillna("")
-    mapping = {}
+    by_client_code = {}
+    by_description = {}
     for _, row in df.iterrows():
-        cc = row.get("Client_Code", "").strip()
+        item_code = row.get("ItemCode", "").strip()
+        item_name = row.get("Item",     "").strip()
+        cc        = row.get("Client_Code", "").strip()
         if cc:
-            mapping[cc] = (row.get("ItemCode", "").strip(), row.get("Item", "").strip())
-    return mapping
+            by_client_code[cc] = (item_code, item_name)
+        if item_name:
+            by_description[item_name.upper()] = (item_code, item_name)
+    return by_client_code, by_description
 
 
 def _load_customer_master(path: str) -> tuple[dict, dict]:
@@ -167,7 +180,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     label = "Registered" if server == "official" else "Unregistered"
 
     server_folder = "Official Server-excels" if server == "official" else "Unofficial Server-excels"
-    item_map = _load_item_master(os.path.join(base_dir, server_folder, "item_master.xlsx"))
+    item_map, item_desc_map = _load_item_master(os.path.join(base_dir, server_folder, "item_master.xlsx"))
     by_title, by_code = _load_customer_master(os.path.join(base_dir, server_folder, "customers.xlsx"))
     area_map = _load_area_codes(os.path.join(base_dir, server_folder, "area_codes.xlsx"))
 
@@ -187,7 +200,7 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
 
     existing_rows, start_id = ([], 1)
     if os.path.exists(out_path):
-        existing_rows, start_id = _load_existing_rows(out_path, item_map)
+        existing_rows, start_id = _load_existing_rows(out_path, item_map)  # item_map = by_client_code
         print(f"[excel_writer] Existing file found — {len(existing_rows)} row(s), "
               f"next ID starts at {start_id}")
 
@@ -196,15 +209,22 @@ def write_excel(orders: list[dict], server: str, base_dir: str) -> str:
     missing_items = set()
 
     for idx, order in enumerate(orders, start=start_id):
-        client_code = str(order.get("client_code", "")).strip()
-        item_match  = item_map.get(client_code)
-        item_code   = item_match[0] if item_match else ""
-        item_name   = item_match[1] if item_match else ""
+        client_code      = str(order.get("client_code", "")).strip()
+        customer_name_up = order.get("customer_name", "").strip().upper()
+
+        if customer_name_up in DESCRIPTION_MATCHED_CUSTOMERS:
+            # No client code in PO — match item master by description text
+            description_key = str(order.get("description", "")).strip().upper()
+            item_match      = item_desc_map.get(description_key)
+        else:
+            item_match = item_map.get(client_code)
+
+        item_code = item_match[0] if item_match else ""
+        item_name = item_match[1] if item_match else ""
         if not item_match:
             missing_items.add(client_code)
 
         # ── customer resolution ──────────────────────────────────────────────
-        customer_name_up = order.get("customer_name", "").strip().upper()
 
         if customer_name_up in LOCATION_MAPPED_CUSTOMERS:
             location = order.get("location", "").strip()

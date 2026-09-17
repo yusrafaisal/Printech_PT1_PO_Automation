@@ -35,6 +35,7 @@ CUSTOMER_PARSER_MAP = {
 # Maps customer folder name → Excel parser module name (only where supported)
 CUSTOMER_EXCEL_PARSER_MAP = {
     "COCA COLA": "cocacola_excel",
+    "TAPAL TEA": "tapal",
 }
 
 # Maps customer folder name → Image parser module name (only where supported)
