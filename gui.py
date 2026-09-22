@@ -22,7 +22,7 @@ import sys
 if getattr(sys, 'frozen', False):
     # --onedir: exe is at <project_root>/PT1_PO_Automation/PT1_PO_Automation.exe
     # go two levels up (exe -> inner folder -> project root)
-    BASE_DIR = os.path.dirname(os.path.dirname(sys.executable))
+    BASE_DIR = os.path.dirname(sys.executable)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
